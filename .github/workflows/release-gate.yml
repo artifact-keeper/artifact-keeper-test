@@ -4610,6 +4610,17 @@ jobs:
           # cannot see this. Backend axis, so the published adapter :1.
           - group: sbom-license-trivy-1.12.4
             tiers: sbom-license-expression-trivy
+          # 1.13.0 (artifact-keeper#6581): a lifecycle sweep removes the
+          # oci_manifests records and the ref, blob-ref and subject edges of
+          # the manifests it leaves untagged, so storage GC can reclaim them
+          # at once; the rows a migration re-run and the Debian backfill
+          # retire get a peer delete task, an ARTIFACT_DELETED audit row and a
+          # search delete (lifecycle-oci-edges-retire-fanout;
+          # search.mock-opensearch and upstreams.mock-artifactory-catalog,
+          # about a minute). Advisory until artifact-keeper#6587 merges, then
+          # it moves to dtf-gate's fixes-1.13.0-robustness.
+          - group: lifecycle-1.13.0-pending
+            tiers: lifecycle-oci-edges-retire-fanout
     env:
       BACKEND_TAG: ${{ inputs.backend_tag }}
       BACKEND_DIGEST: ${{ inputs.backend_digest }}
