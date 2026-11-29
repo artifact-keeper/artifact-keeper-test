@@ -4244,10 +4244,13 @@ jobs:
           # conda-cep47-indexed-timestamp; peer.second-instance, about 2
           # minutes), and refused 400 under CONDA_FUTURE_TIMESTAMP=reject
           # (conda-cep47-future-timestamp-reject; under a minute).
+          # Conda PUT and POST uploads may outlast the global deadline while
+          # making progress, and an interrupted PUT ends with 408
+          # (artifact-keeper#6568, conda-upload-timeout; under a minute).
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-robustness
-            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject
+            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject conda-upload-timeout
           # 1.13.0 (artifact-keeper#4184, fixtures #4187): POST
           # /api/v1/conda/{repo}/warm fills a Remote's proxy cache from an
           # ingested 1k lockfile (deploy-test/fixtures/conda/gen-channel.sh,
