@@ -1,0 +1,70 @@
+# =============================================================================
+# profiles/upstreams.mock-upstream-limits.yml - an upstream that counts what it
+# sent (artifact-keeper#6400)
+# =============================================================================
+# Adds `mock-uplimits` (harness/tiers/proxy-upstream-limits/fixtures/
+# mock_upstream_limits.py), a stdlib-python server whose files the oracle
+# writes over a control API and which serves each file with a Content-Length
+# or chunked, optionally trickled, counting the body bytes it wrote and the
+# GETs whose peer went away (GET /__stats).
+#
+# The overlay:
+#   * ADDS  `mock-uplimits` at 172.16.<slot>.76 on a per-slot 172.16.<slot>.0/24
+#     subnet (do not combine with another 172.16.<slot>.0/24 mock).
+#   * PUBLISHES its control endpoints on 127.0.0.1:${TRIVY_PORT}.
+#   * PATCHES backend onto that network, admits only the mock's /32 through
+#     AK_SSRF_ALLOW_PRIVATE_CIDRS, and passes the two #6400 settings the tier
+#     manifest exports: PROXY_UPSTREAM_FINISH_FILL_ON_DISCONNECT and
+#     PROXY_UPSTREAM_STREAM_DEADLINE_SECS (an image that predates them ignores
+#     them).
+#
+# Required vars (run.sh exports them): DTF_SLOT, DTF_DIR, TRIVY_PORT.
+# =============================================================================
+services:
+  mock-uplimits:
+    image: python:3.12-slim
+    container_name: ak-dtf${DTF_SLOT}-mock-uplimits
+    command: ["python3", "/app/mock_upstream_limits.py"]
+    environment:
+      MOCK_PORT: "80"
+    volumes:
+      - "${DTF_DIR}/harness/tiers/proxy-upstream-limits/fixtures/mock_upstream_limits.py:/app/mock_upstream_limits.py:ro"
+    # The bind-mounted fixture is unreadable to the container on an
+    # SELinux-enforcing host without this (python exits 2: can't open file).
+    security_opt:
+      - label=disable
+    ports:
+      - "127.0.0.1:${TRIVY_PORT:?set TRIVY_PORT}:80"
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "python3 -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1/__readyz',timeout=2).read()==b'ok' else 1)\""
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    networks:
+      mockuplimits:
+        ipv4_address: 172.16.${DTF_SLOT}.76
+
+  backend:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-uplimits:
+        condition: service_healthy
+    environment:
+      UPSTREAM_ALLOW_PRIVATE_IPS: "true"
+      AK_SSRF_ALLOW_PRIVATE_CIDRS: 172.16.${DTF_SLOT}.76/32
+      PROXY_UPSTREAM_FINISH_FILL_ON_DISCONNECT: ${PROXY_UPSTREAM_FINISH_FILL_ON_DISCONNECT:-}
+      PROXY_UPSTREAM_STREAM_DEADLINE_SECS: ${PROXY_UPSTREAM_STREAM_DEADLINE_SECS:-}
+    networks:
+      dtf: {}
+      mockuplimits: {}
+
+networks:
+  mockuplimits:
+    name: ak-dtf${DTF_SLOT}-mockuplimits
+    ipam:
+      config:
+        - subnet: 172.16.${DTF_SLOT}.0/24

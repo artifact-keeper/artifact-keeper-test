@@ -4261,10 +4261,21 @@ jobs:
           # artifact-keeper#6552 merges, so it is in no required group and runs
           # on its own (harness/run.sh promotion-chain-s3-same-bytes). Add it to
           # this group's tiers once #6552 merges.
+          # A Remote's upstream limits (artifact-keeper#6400): max_object_bytes
+          # refuses an oversized upstream object (502 UPSTREAM_OBJECT_TOO_LARGE)
+          # without reading its body, a spent bytes_per_day answers 429
+          # UPSTREAM_BUDGET_EXCEEDED with Retry-After without contacting the
+          # upstream (also through a virtual), and ak_proxy_upstream_bytes_total
+          # counts cold pulls and detached fills (proxy-upstream-limits, default
+          # fill settings); PROXY_UPSTREAM_FINISH_FILL_ON_DISCONNECT=false and
+          # PROXY_UPSTREAM_STREAM_DEADLINE_SECS=8 stop the upstream read while a
+          # follower of the cancelled fill is still served
+          # (proxy-upstream-limits-opt-out). upstreams.mock-upstream-limits,
+          # under a minute each.
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-robustness
-            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename
+            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename proxy-upstream-limits proxy-upstream-limits-opt-out
           # 1.13.0 contributor format fixes, each through the real client or
           # the wire protocol.
           # A noarch and a linux-64 conda package migrated from an
