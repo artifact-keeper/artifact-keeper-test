@@ -4250,6 +4250,11 @@ jobs:
           # files by the bulk route and one by an approved request
           # (artifact-keeper#6549, promotion-peer-delivery;
           # peer.second-instance, under a minute green, about 7 minutes red).
+          # Not gated yet: promotion-chain-s3-same-bytes (artifact-keeper#6546,
+          # storage.s3, under a minute) is red on main until
+          # artifact-keeper#6552 merges, so it is in no required group and runs
+          # on its own (harness/run.sh promotion-chain-s3-same-bytes). Add it to
+          # this group's tiers once #6552 merges.
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-robustness

@@ -1,0 +1,35 @@
+# DTF tier manifest: promotion-chain-s3-same-bytes  (artifact-keeper#6546; 1.13.0)
+# Profile-set: storage.s3 (MinIO, one shared bucket). A cloud backend is what
+# shares one content-addressed `oci-manifests/<digest>` key between every
+# repository that holds an image.
+#
+# THE BUG
+#   #6546 The promotion write guard (#2511, #3266) exempted only the source
+#         and the target of a promotion. After dev -> stage, dev still owns
+#         the image's manifest key, so stage -> prod answered 409 "already
+#         owned by another repository; refusing cross-repository overwrite".
+#         Fixed: an owner whose row at the key records the SHA-256 being
+#         copied does not block, since the rewrite overwrites nothing.
+#
+# THE GATES
+#   (CONTROL) both images: an image (config + two layers) pushed to dev
+#             (docker staging) promotes to stage (docker local) with 200 and
+#             stage serves it; a third repository whose row at the same key
+#             records OTHER bytes still blocks stage -> prod2 with 409 naming
+#             the key, and prod2 does not serve the image. The other-bytes
+#             owner is seeded in the DB (psql: a pushed image's manifest row
+#             re-pointed at the shared key, its own SHA-256 kept), the shape a
+#             pre-1.6 flat-key owner has; content-addressed keys cannot
+#             collide with other bytes on their own.
+#   (FIX)     stage -> prod (docker local) answers 200, prod serves the
+#             manifest by tag and digest with dev's digest and HEADs every
+#             blob, and the bulk route takes the same hop (stage -> prodb).
+#             Red on main: 409.
+#
+# RATE_LIMIT_ENABLED=false: a few dozen admin calls back to back.
+#
+# Red: sha-63e7710 (main). Green: artifact-keeper#6552.
+COVERS="6546"
+PROFILES="storage.s3"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
