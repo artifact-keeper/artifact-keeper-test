@@ -4244,10 +4244,16 @@ jobs:
           # conda-cep47-indexed-timestamp; peer.second-instance, about 2
           # minutes), and refused 400 under CONDA_FUTURE_TIMESTAMP=reject
           # (conda-cep47-future-timestamp-reject; under a minute).
+          # A promoted copy reaches the target repository's push peer with no
+          # schedule on the subscription: an OCI image (manifest by tag and
+          # digest, config and both layers) by the single route, two generic
+          # files by the bulk route and one by an approved request
+          # (artifact-keeper#6549, promotion-peer-delivery;
+          # peer.second-instance, under a minute green, about 7 minutes red).
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-robustness
-            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject
+            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery
           # 1.13.0 (artifact-keeper#4184, fixtures #4187): POST
           # /api/v1/conda/{repo}/warm fills a Remote's proxy cache from an
           # ingested 1k lockfile (deploy-test/fixtures/conda/gen-channel.sh,

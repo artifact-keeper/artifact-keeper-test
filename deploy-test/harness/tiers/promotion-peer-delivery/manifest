@@ -1,0 +1,43 @@
+# DTF tier manifest: promotion-peer-delivery  (artifact-keeper#6549; 1.13.0)
+# Profile-set: filesystem + a real second Artifact Keeper instance
+# (peer.second-instance: `peer-backend` with its own `peer-db`, same image,
+# published on 127.0.0.1:${TRIVY_PORT}). A is `backend`; B is the push peer
+# A's sync worker delivers to over the slot's compose network. Two backends
+# and two databases: run it alone on a loaded host.
+#
+# THE BUG
+#   #6549 The single, bulk and approval promote routes wrote the copy into the
+#         target repository without queueing a push task. A push/mirror peer
+#         subscribed to the target received a promoted artifact only on the
+#         subscription's next scheduled sync, and never when the subscription
+#         has no schedule. Uploads queue the push on every image.
+#
+# THE PEER. As in push-sync-oci-and-plugin-metadata: a `*`-scoped API key
+# minted on B, B registered on A and set online in A's DB, the release
+# repositories (docker and generic, local) subscribed in push mode with NO
+# replication_schedule; the same keys exist on B. The staging repositories
+# are not subscribed. The generic pair is public on A because the approval
+# route checks the approver's tenant access (#3331) and the approver is a
+# second admin with no grant on the requester's private repositories.
+#
+# THE GATES
+#   (CONTROL) both images: the release subscriptions carry no schedule; a
+#             generic file uploaded straight into the subscribed release
+#             repository reaches B with its bytes (the peer path works).
+#   (FIX)     an OCI image (config + two layers) promoted from docker staging
+#             into the subscribed docker release reaches B: the manifest by
+#             tag with A's digest, by digest, and every blob with its digest;
+#             two generic files promoted in one bulk call and one promoted
+#             through an approved request (four-eyes, a second admin) reach B
+#             with their bytes. Red on main: nothing promoted reaches B.
+#
+# RATE_LIMIT_ENABLED=false: a few dozen authenticated calls on A and B.
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: the peer endpoint goes through
+# validate_outbound_url and B sits on a private compose address.
+#
+# Red: sha-63e7710 (main). Green: artifact-keeper#6551.
+COVERS="6549"
+PROFILES="storage.filesystem peer.second-instance"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
