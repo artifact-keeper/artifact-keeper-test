@@ -4280,6 +4280,10 @@ jobs:
           # hosted recipe on the Local and through a Virtual
           # (artifact-keeper#6501, conan-search-reference; client.conan,
           # about a minute with the pip install).
+          # Not gated yet: debian-virtual-local-index (artifact-keeper#6548)
+          # is red until artifact-keeper#6557 merges. Add it to this group's
+          # tiers once #6557 is on main; until then it runs on its own
+          # (deploy-test/harness/run.sh debian-virtual-local-index).
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-contrib-formats
