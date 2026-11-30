@@ -4250,6 +4250,12 @@ jobs:
           # files by the bulk route and one by an approved request
           # (artifact-keeper#6549, promotion-peer-delivery;
           # peer.second-instance, under a minute green, about 7 minutes red).
+          # A presigned redirect download from S3 carries the file name: MinIO
+          # answers Content-Disposition: attachment; filename="<name>" (the last
+          # path segment), and the same URL naming another file is refused 403
+          # because the name is signed (artifact-keeper#6495,
+          # presigned-download-filename; storage.s3 + storage.s3-presigned, under
+          # a minute).
           # Not gated yet: promotion-chain-s3-same-bytes (artifact-keeper#6546,
           # storage.s3, under a minute) is red on main until
           # artifact-keeper#6552 merges, so it is in no required group and runs
@@ -4258,7 +4264,7 @@ jobs:
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-robustness
-            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery
+            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename
           # 1.13.0 (artifact-keeper#4184, fixtures #4187): POST
           # /api/v1/conda/{repo}/warm fills a Remote's proxy cache from an
           # ingested 1k lockfile (deploy-test/fixtures/conda/gen-channel.sh,
