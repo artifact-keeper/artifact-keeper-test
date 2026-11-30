@@ -109,10 +109,17 @@ jobs:
       tiers: ${{ steps.tiers.outputs.tiers }}
       release_image: ${{ steps.peer.outputs.image }}
       started_at: ${{ steps.tiers.outputs.started_at }}
+      tests_sha: ${{ steps.sha.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: artifact-keeper/artifact-keeper-test
+
+      # Every tier job checks out THIS commit, so a merge to the tests'
+      # main while the lane runs cannot give two tiers different trees.
+      - name: Pin the test tree
+        id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Validate inputs
         env:
@@ -138,6 +145,11 @@ jobs:
           echo "tiers=$(printf '%s\n' "${out[@]}" | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
           echo "started_at=$(date +%s)" >> "$GITHUB_OUTPUT"
 
+      # The peer is pinned by DIGEST, resolved here once: every tier job runs
+      # the same bytes, and a release marked latest before its image is
+      # pushed is skipped for the newest release that has one, instead of
+      # failing the tier as INFRA at pull time. An explicit peer_tag that
+      # does not resolve is an error (the caller asked for that image).
       - name: Resolve the mixed-version peer image
         id: peer
         env:
@@ -145,15 +157,32 @@ jobs:
           PEER_TAG: ${{ inputs.peer_tag }}
         run: |
           set -euo pipefail
-          tag="${PEER_TAG}"
-          if [ -z "$tag" ]; then
-            # /releases/latest is the newest non-draft, non-prerelease release.
-            tag="$(gh api repos/artifact-keeper/artifact-keeper/releases/latest --jq .tag_name)"
-            tag="${tag#v}"
+          repo=ghcr.io/artifact-keeper/artifact-keeper-backend
+          digest_of() { # tag -> sha256:... or nothing
+            docker buildx imagetools inspect "${repo}:$1" --format '{{json .Manifest}}' 2>/dev/null \
+              | jq -r '.digest // empty' 2>/dev/null || true
+          }
+          if [ -n "$PEER_TAG" ]; then
+            candidates=("$PEER_TAG")
+          else
+            # Newest first, non-draft and non-prerelease, as /releases/latest.
+            mapfile -t candidates < <(gh api 'repos/artifact-keeper/artifact-keeper/releases?per_page=10' \
+              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | ltrimstr("v")')
           fi
-          [[ "$tag" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || { echo "::error::peer tag '${tag}' is not an image tag"; exit 1; }
-          echo "Mixed-version peer: ghcr.io/artifact-keeper/artifact-keeper-backend:${tag}"
-          echo "image=ghcr.io/artifact-keeper/artifact-keeper-backend:${tag}" >> "$GITHUB_OUTPUT"
+          tag=""; digest=""
+          for t in "${candidates[@]}"; do
+            [[ "$t" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || { echo "::warning::release tag '${t}' is not an image tag; skipped"; continue; }
+            d="$(digest_of "$t")"
+            if [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]]; then tag="$t"; digest="$d"; break; fi
+            echo "::warning title=Peer image not published::${repo}:${t} has no image yet; trying the previous release."
+            [ -z "$PEER_TAG" ] || break
+          done
+          if [ -z "$digest" ]; then
+            echo "::error title=No mixed-version peer image::none of [${candidates[*]}] resolves to an image digest in ${repo}"
+            exit 1
+          fi
+          echo "Mixed-version peer: ${repo}:${tag}@${digest}"
+          echo "image=${repo}:${tag}@${digest}" >> "$GITHUB_OUTPUT"
 
   mesh:
     # The job name is the tier: nightly-gate-report.js keys on it.
@@ -168,11 +197,16 @@ jobs:
     env:
       TIER: ${{ matrix.tier }}
       MESH_RELEASE_IMAGE: ${{ needs.resolve.outputs.release_image }}
+      # Slot 1 in every tier job: safe only because each job gets a runner
+      # with its own Docker daemon (a GitHub runner VM, or a DTF_RUNNER dind
+      # pod). On a runner that shares a daemon, two tiers would collide on
+      # the ak-dtf1-* names and ports.
       DTF_SLOT_PIN: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: artifact-keeper/artifact-keeper-test
+          ref: ${{ needs.resolve.outputs.tests_sha }}
 
       - name: Authenticate docker to ghcr
         env:
