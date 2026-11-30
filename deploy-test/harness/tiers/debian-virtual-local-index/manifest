@@ -18,8 +18,8 @@
 #   anonymous unless a case says otherwise, so H is the member the caller
 #   cannot read.
 #
-# NOT GATED until artifact-keeper#6557 merges: add it to the dtf-gate group
-# fixes-1.13.0-contrib-formats then.
+# Gated in the dtf-gate group fixes-1.13.0-contrib-formats (artifact-keeper#6557
+# is on main).
 #
 # THE GATES
 #   (FIX)     V's binary-all/Packages lists dtf-dvia and dtf-dvib; it lists
