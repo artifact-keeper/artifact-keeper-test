@@ -246,7 +246,7 @@ finish_case "a Remote member's winning virtual serve was not recorded once under
 # =============================================================================
 # FIX #4539 (RED on 1.10.0): history survives eviction.
 # =============================================================================
-begin_test "FIX #4539: evicting a cached entry keeps its download rows (proxy_cache_id NULL, keyed on repository_id + path)"
+begin_test "FIX #4539: evicting a cached entry keeps its download rows, keyed on repository_id + path (#6504: left untouched, not rewritten)"
 reset_case
 UA="pdl-evict-${SUF}"
 code="$(get "$BASE/api/v1/repositories/${R_GEN}/download/e/evict-${SUF}.bin" "$W/o.bin" "$UA")"
@@ -259,6 +259,8 @@ for _i in $(seq 1 20); do
   [ "$(psql_q "SELECT count(*) FROM proxy_cache_artifacts WHERE repository_id = '${ID_GEN}' AND path = 'e/evict-${SUF}.bin'")" = "1" ] && break
   sleep 0.5
 done
+# The entry's catalog id before eviction: since #6504 the history row keeps it.
+entry_id="$(psql_q "SELECT id FROM proxy_cache_artifacts WHERE repository_id = '${ID_GEN}' AND path = 'e/evict-${SUF}.bin'")"
 inv="$(curl -s -X POST -H "Authorization: Bearer $TOK" \
   "$BASE/api/v1/repositories/${R_GEN}/cache/invalidate?path=e/evict-${SUF}.bin" | jqr '.invalidated // empty')"
 [ "$inv" = "true" ] || fail_g "POST cache/invalidate did not answer invalidated:true (got '${inv}')"
@@ -267,9 +269,31 @@ cat_rows="$(psql_q "SELECT count(*) FROM proxy_cache_artifacts WHERE repository_
 sleep 1
 n="$(pds_ua "$UA")"
 [ "$n" = "1" ] || fail_g "download rows after eviction = ${n}, expected 1 (1.10.0 cascades the delete: #4539)"
-kept="$(psql_q "SELECT count(*) FROM proxy_download_statistics WHERE user_agent = '${UA}' AND proxy_cache_id IS NULL AND repository_id = '${ID_GEN}' AND path = 'e/evict-${SUF}.bin'")"
-[ "$kept" = "1" ] || fail_g "the surviving row is not (proxy_cache_id NULL, repository_id ${R_GEN}, path e/evict-${SUF}.bin) (got '${kept}')"
-note "catalog rows after eviction=${cat_rows}; download rows=${n}; detached+keyed=${kept}"
+# What eviction does to the surviving row's proxy_cache_id depends on the
+# schema, so the oracle reads the schema instead of guessing from a version:
+#   - the 279 foreign key present (1.11.0 .. 1.12.x, main before
+#     artifact-keeper#6537): ON DELETE SET NULL rewrites the row to NULL;
+#   - the foreign key dropped (migration 439, #6504 / artifact-keeper#6537):
+#     eviction rewrites nothing, so the row still carries the evicted entry's
+#     id, and that id matches no catalog row any more.
+# Either way the row survives keyed on (repository_id, path): the #4539 contract.
+fk="$(psql_q "SELECT count(*) FROM pg_constraint WHERE conname = 'proxy_download_statistics_proxy_cache_id_fkey'")"
+if [ "$fk" = "0" ]; then
+  if [ -z "$entry_id" ]; then
+    fail_g "no catalog id was read for e/evict-${SUF}.bin before eviction"
+    kept="?"
+  else
+    kept="$(psql_q "SELECT count(*) FROM proxy_download_statistics WHERE user_agent = '${UA}' AND proxy_cache_id = '${entry_id}' AND repository_id = '${ID_GEN}' AND path = 'e/evict-${SUF}.bin'")"
+    [ "$kept" = "1" ] || fail_g "the surviving row is not (proxy_cache_id ${entry_id} unchanged, repository_id ${R_GEN}, path e/evict-${SUF}.bin) (got '${kept}'; #6504: eviction leaves the row untouched)"
+    dangling="$(psql_q "SELECT count(*) FROM proxy_cache_artifacts WHERE id = '${entry_id}'")"
+    [ "$dangling" = "0" ] || fail_g "the evicted entry's id ${entry_id} still matches ${dangling} catalog rows"
+  fi
+  note "schema: 279 FK dropped (#6504); catalog rows after eviction=${cat_rows}; download rows=${n}; untouched+keyed=${kept}"
+else
+  kept="$(psql_q "SELECT count(*) FROM proxy_download_statistics WHERE user_agent = '${UA}' AND proxy_cache_id IS NULL AND repository_id = '${ID_GEN}' AND path = 'e/evict-${SUF}.bin'")"
+  [ "$kept" = "1" ] || fail_g "the surviving row is not (proxy_cache_id NULL, repository_id ${R_GEN}, path e/evict-${SUF}.bin) (got '${kept}')"
+  note "schema: 279 FK present; catalog rows after eviction=${cat_rows}; download rows=${n}; detached+keyed=${kept}"
+fi
 finish_case "proxy download history did not survive eviction"
 
 begin_test "FIX #4539: /admin/downloads lists proxy serves (source, repository_id, path, artifact_id null) and honours source / repository_id filters"
