@@ -4256,11 +4256,9 @@ jobs:
           # because the name is signed (artifact-keeper#6495,
           # presigned-download-filename; storage.s3 + storage.s3-presigned, under
           # a minute).
-          # Not gated yet: promotion-chain-s3-same-bytes (artifact-keeper#6546,
-          # storage.s3, under a minute) is red on main until
-          # artifact-keeper#6552 merges, so it is in no required group and runs
-          # on its own (harness/run.sh promotion-chain-s3-same-bytes). Add it to
-          # this group's tiers once #6552 merges.
+          # A promotion chain hop over a target key that already holds the
+          # same bytes succeeds on S3 storage (artifact-keeper#6546, fixed by
+          # #6552; promotion-chain-s3-same-bytes, storage.s3, under a minute).
           # A Remote's upstream limits (artifact-keeper#6400): max_object_bytes
           # refuses an oversized upstream object (502 UPSTREAM_OBJECT_TOO_LARGE)
           # without reading its body, a spent bytes_per_day answers 429
@@ -4293,7 +4291,7 @@ jobs:
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-robustness
-            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename proxy-upstream-limits proxy-upstream-limits-opt-out lifecycle-oci-edges-retire-fanout conda-cep47-followups conda-jlap-trim-batched conda-remote-shards-synth-flight
+            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename proxy-upstream-limits proxy-upstream-limits-opt-out lifecycle-oci-edges-retire-fanout conda-cep47-followups conda-jlap-trim-batched conda-remote-shards-synth-flight promotion-chain-s3-same-bytes
           # 1.13.0 contributor format fixes, each through the real client or
           # the wire protocol.
           # A noarch and a linux-64 conda package migrated from an
@@ -4309,14 +4307,12 @@ jobs:
           # hosted recipe on the Local and through a Virtual
           # (artifact-keeper#6501, conan-search-reference; client.conan,
           # about a minute with the pip install).
-          # Not gated yet: debian-virtual-local-index (artifact-keeper#6548)
-          # is red until artifact-keeper#6557 merges. Add it to this group's
-          # tiers once #6557 is on main; until then it runs on its own
-          # (deploy-test/harness/run.sh debian-virtual-local-index).
+          # A Debian Virtual builds its index from its Local members
+          # (artifact-keeper#6548, fixed by #6557; debian-virtual-local-index).
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-contrib-formats
-            tiers: conda-migration-subdir-path vscode-hosted-gallery-flags conan-search-reference
+            tiers: conda-migration-subdir-path vscode-hosted-gallery-flags conan-search-reference debian-virtual-local-index
           # 1.13.0 (artifact-keeper#4184, fixtures #4187): POST
           # /api/v1/conda/{repo}/warm fills a Remote's proxy cache from an
           # ingested 1k lockfile (deploy-test/fixtures/conda/gen-channel.sh,
