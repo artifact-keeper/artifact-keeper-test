@@ -1,0 +1,14 @@
+# The 1k/2k/3k locks gen-channel.sh writes for --names 3000 --versions 5
+# --builds 2 --subdirs linux-64,noarch --deps-per-package 3 --seed 4187
+# --locks 1000,2000,3000 (channel URL https://fixtures.invalid/dtf-scale/),
+# relative to <out>/locks. artifact-keeper#4187: the locks are pinned here by
+# digest instead of committed (3.3 MB that the generator reproduces offline
+# in seconds); conda-fleet-3k fails when the generator's output drifts.
+# Regenerate after an intended generator change:
+#   (cd <out>/locks && sha256sum env-{1k,2k,3k}/{pixi.lock,explicit.txt})
+adc7294321969bf745dfdcaaa121b2489869a6bd9fd698e92a08b00a1186fc99  env-1k/explicit.txt
+c55e643551715f6b2ad9f4638ef76f0805b445b1c9a979af6021f099f3f1687e  env-1k/pixi.lock
+50a3a9bf626145b1e2bda9bc0a250d7d8152bf9537a47c9c047660e4c972db60  env-2k/explicit.txt
+d627b5b8610a01379e62bd831b3d89d640b2a9a9c7688297b1ae8ad6ace71a65  env-2k/pixi.lock
+5bc24fedecb726ace3c002d829cb846a903b78049289fe9ec830143026659554  env-3k/explicit.txt
+9f59eaae6984d035a5959582a3bfe299b92309c6c1781c91cfeb5cbc6fc0f35d  env-3k/pixi.lock

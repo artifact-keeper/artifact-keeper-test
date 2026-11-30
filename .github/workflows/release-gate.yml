@@ -4645,6 +4645,26 @@ jobs:
           # dtf-gate's fixes-1.13.0-robustness.
           - group: lifecycle-1.13.0-lc3-pending
             tiers: lifecycle-oci-held-child gradle-delete-stored-metadata
+          # 1.13.0 conda at large-environment scale (artifact-keeper#4172).
+          # conda-package-http (#4183): keep-alive and HTTP/2 through Caddy,
+          # Content-Length, and Range/Accept-Ranges on the package route (the
+          # Range cases are red on main until the backend fix merges).
+          # conda-client-acceptance (#4187): pixi and classic conda install a
+          # 50-name subset of the generated channel. Local containers and the
+          # pinned client images only; a few minutes.
+          - group: conda-scale-1.13.0
+            tiers: conda-client-acceptance conda-package-http
+          # conda-fleet-3k is the #4189 perf gate, in a leg of its own so an
+          # out-of-memory runner or the 60-minute timeout cannot take the two
+          # tiers above with it: F3 (24 pixi installers x the generated 3k
+          # lock from a cold client cache, through the stock Caddy, backend
+          # capped at the 2 CPU / 2 GiB reference pod, one upload and one
+          # withdrawal under load), with the #4172 release-gate table on the
+          # job summary (scripts/conda-scale-report.sh). It runs on this, the
+          # release path, on every candidate; ADVISORY until artifact-keeper#6607
+          # makes the fleet succeed and three gate runs are green, then dtf-gate.
+          - group: conda-fleet-1.13.0
+            tiers: conda-fleet-3k
     env:
       BACKEND_TAG: ${{ inputs.backend_tag }}
       BACKEND_DIGEST: ${{ inputs.backend_digest }}
@@ -4678,6 +4698,10 @@ jobs:
       - name: Keep main's INFRA vs product FAIL mapper (#378) across the tests ref switch
         run: install -m 0755 scripts/ci/dtf-advisory-outcome.sh "${RUNNER_TEMP}/dtf-advisory-outcome.sh"
 
+      - name: Keep main's conda release-gate table renderer (#4189) across the tests ref switch
+        if: matrix.group == 'conda-fleet-1.13.0'
+        run: install -m 0755 scripts/conda-scale-report.sh "${RUNNER_TEMP}/conda-scale-report.sh"
+
       - name: Run the suite from the tests ref that matches the candidate's line
         env:
           GH_TOKEN: ${{ github.token }}
@@ -4705,6 +4729,24 @@ jobs:
           # INFRA (10/11) -> retry once, ::warning, exit 0; anything else ->
           # ::error, non-zero (see the job header).
           "${RUNNER_TEMP}/dtf-advisory-outcome.sh" --backend-image "${IMG}" "${TIERS[@]}"
+
+      # #4189: the conda fleet's release-gate table, on the job summary. A
+      # candidate line without the tier (a release/1.12.x suite) says so; on a
+      # line that has it, a run that left no summary is red (exit 2): a gate
+      # that never ran is not a pass.
+      - name: Publish the conda fleet release-gate table (#4189)
+        if: always() && matrix.group == 'conda-fleet-1.13.0'
+        run: |
+          if [ ! -f deploy-test/harness/tiers/conda-fleet-3k/manifest ]; then
+            echo "### conda fleet release gate: NOT ON THIS LINE" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          rc=0
+          "${RUNNER_TEMP}/conda-scale-report.sh" deploy-test/results/conda-fleet-3k/conda-fleet \
+            > "${RUNNER_TEMP}/conda-scale-report.md" || rc=$?
+          cat "${RUNNER_TEMP}/conda-scale-report.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "${RUNNER_TEMP}/conda-scale-report.md"
+          exit "$rc"
 
       - name: Upload DTF advisory tier results
         if: always()

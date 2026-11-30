@@ -1,0 +1,27 @@
+# DTF tier manifest: conda-client-acceptance
+#   (artifact-keeper#4187 acceptance: a rattler-based client and classic conda
+#    both install a 50-package subset of the generated channel and link the
+#    markers; part of #4172)
+#
+# Profile-set: filesystem / single. The clients are the pinned images other
+# conda tiers already use: ghcr.io/prefix-dev/pixi:0.81.0 (rattler) and
+# condaforge/miniforge3:25.11.0-1 (classic conda), on the slot network,
+# talking to http://backend:8080 only.
+#
+# THE WORKLOAD: the #4187 generator's 3,000-name channel (seed 4187); a
+# closed 50-name subset (the env-50 lock, which pins each name's newest
+# build) is uploaded to a hosted repository with upload-channel.sh.
+#
+# THE ORACLE: four installs, each into a fresh prefix from a cold cache, must
+# exit 0 and link all 50 share/<name>/marker.txt files:
+#   * pixi install --frozen from the pixi.lock (lock-driven, no solve)
+#   * pixi install solving the 50 names from the channel (walks the
+#     generated `depends` edges through the hosted repodata)
+#   * conda create --file explicit.txt (@EXPLICIT, no solve)
+#   * conda create solving the 50 names with --override-channels
+# The warm tier (conda-warm-from-lockfile) covers micromamba; this one adds
+# the two clients #4187's acceptance names. Green on main: it proves the
+# fixtures and the clients, not a backend fix.
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

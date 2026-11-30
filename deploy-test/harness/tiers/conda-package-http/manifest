@@ -1,0 +1,31 @@
+# DTF tier manifest: conda-package-http
+#   (artifact-keeper#4183 keep-alive, HTTP/2 and resumable downloads on the
+#    conda package route behind the stock reverse proxy; part of #4172)
+#
+# Profile-set: filesystem / single + proxy.stock-caddy (the stock compose's
+# Caddy with the stock Caddyfile: :80 plain and SITE_ADDRESS=localhost on
+# :443 with Caddy's internal CA).
+#
+# THE QUESTION (#4183): a 3,000-package install pays a TCP (and TLS)
+# handshake per package if the proxy or the backend closes keep-alive early;
+# HTTP/2 should be negotiated where the client offers it; package responses
+# must carry Content-Length and Accept-Ranges so a client can resume.
+#
+# MEASURED, then asserted (green on main; they guard against regressions):
+#   * 1,000 package GETs from curl at 50 in parallel open 50 connections,
+#     direct and through Caddy, and Caddy opens <= 250 to the backend
+#     (measured 19 to 149; one per request without keep-alive would be 1,000)
+#   * a connection through Caddy idle past the backend's 10 s keep-alive
+#     timer serves its next request (no 502 from a stale upstream connection)
+#   * TLS through Caddy negotiates HTTP/2 and multiplexes 200 GETs on one
+#     connection; the backend answers h2c with prior knowledge
+#   * Content-Length on GET and HEAD, direct and through Caddy
+# THE GAP (#4183 item c): the package route ignored Range and sent no
+# Accept-Ranges, so an interrupted download restarted from byte 0.
+# THE FIX: Accept-Ranges: bytes, 206 + Content-Range, 416 past the end,
+# If-Range, and `curl -C -` resumes byte-exact, direct and through Caddy.
+# RED: main before the fix (every Range GET 200 with the whole body).
+PROFILES="storage.filesystem proxy.stock-caddy"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+COVERS="4183"
