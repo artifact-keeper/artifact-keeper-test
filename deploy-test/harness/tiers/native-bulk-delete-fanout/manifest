@@ -1,0 +1,38 @@
+# DTF tier manifest: native-bulk-delete-fanout  (artifact-keeper#6542, item 2
+# of #6489; PR #6543; 1.13.0)
+#
+# THE BUG (#6542): the native Helm delete (ChartMuseum DELETE
+# /helm/<repo>/api/charts/<name>/<version>) and `conan remove` soft-delete
+# their rows in one bulk UPDATE and skip the per-artifact delete's follow-up
+# steps: no peer delete task, no ARTIFACT_DELETED audit row, no
+# artifact.deleted event, the search document stays. A push peer keeps
+# serving what the primary deleted.
+#
+# THE FIX (PR #6543): both run the bulk UPDATE in a transaction that records
+# a lifecycle_sweep_fanouts row (migration 424), then run the lifecycle
+# sweep's batched fan-out (finish_swept_deletes) after the commit.
+#
+# THE ORACLE (oracle.sh)
+#   A push peer (unreachable endpoint) is inserted with SQL and subscribed to
+#   a Helm and a Conan Local. Probes per artifact id: sync_tasks (task_type
+#   delete for that peer) and audit_log (ARTIFACT_DELETED, resource_id).
+#   Helm: charts dtfbd-gone and dtfbd-keep are uploaded through the
+#   ChartMuseum API; dtfbd-gone is removed with the native DELETE.
+#   Conan: the real Conan 2 client creates and uploads dtfbd/1.0 (recipe and
+#   one binary) and dtfkeep/1.0, then `conan remove "dtfbd/1.0#<rrev>" -c`.
+#
+# THE GATES
+#   (FIX)     each row the Helm DELETE removed gets an ARTIFACT_DELETED audit
+#             row and a peer delete task; each row `conan remove` removed
+#             (recipe files and the binary's) gets both. RED on main: none.
+#   (CONTROL) both images: the native DELETE answers 200 and the chart leaves
+#             index.yaml; `conan remove` succeeds and `conan list` no longer
+#             finds the revision; the kept chart and recipe get no delete
+#             steps; a REST delete of a third chart is seen by both probes.
+#
+# PROFILES: filesystem + client.conan (python:3.12-slim; Conan 2 from pip).
+# RATE_LIMIT_ENABLED=false: ~30 authenticated calls back to back.
+COVERS="6542"
+PROFILES="storage.filesystem client.conan"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

@@ -1,0 +1,28 @@
+# DTF tier manifest: tree-content-stream-preview-cap  (artifact-keeper#6465,
+# PR #6539; 1.13.0)
+#
+# THE BUG (#6465): GET /api/v1/tree/content read the whole stored object with
+# storage.get and only then cut the buffer to max_bytes. A download of a
+# multi-GB file held it whole in backend memory, and so did a preview: the
+# web UI's 4 KiB preview of a 2 GB file read 2 GB first. max_bytes had no
+# upper bound, so a preview could ask for (and buffer) all but one byte.
+#
+# THE FIX (PR #6539): a download streams storage.get_stream with the recorded
+# size_bytes as Content-Length; a preview with max_bytes below the size reads
+# get_range(0, min(max_bytes, 1 MiB)). Previews are capped at 1 MiB.
+#
+# THE GATES
+#   (FIX)     max_bytes = size - 1 on a file of 1 MiB + 10 bytes, and on an
+#             8 MiB file, answers exactly 1048576 bytes, the file's prefix,
+#             with x-content-size the full size. RED on main: size - 1 bytes.
+#   (CONTROL) both images: the 8 MiB file (random bytes) downloads with the
+#             same SHA-256 and Content-Length == the row's size_bytes;
+#             max_bytes=4 answers the 4-byte prefix with x-content-size the
+#             full size; max_bytes at or above the size answers the whole
+#             file; an absent path answers 404.
+#
+# Filesystem storage. RATE_LIMIT_ENABLED=false: a dozen calls back to back.
+COVERS="6465"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

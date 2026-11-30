@@ -4280,6 +4280,17 @@ jobs:
           # (artifact-keeper#6581, lifecycle-oci-edges-retire-fanout;
           # search.mock-opensearch and upstreams.mock-artifactory-catalog,
           # about a minute).
+          # Not gated yet, red on main until their backend PRs merge; each runs
+          # on its own (deploy-test/harness/run.sh <tier>). Add them to this
+          # group's tiers once the PR is on main:
+          #   tree-content-stream-preview-cap (artifact-keeper#6465, PR #6539;
+          #   filesystem, seconds): a /tree/content preview reads at most 1 MiB
+          #   whatever max_bytes asks; downloads stay byte-exact with
+          #   Content-Length == size_bytes.
+          #   native-bulk-delete-fanout (artifact-keeper#6542, PR #6543;
+          #   client.conan, about a minute): a native Helm DELETE and a
+          #   `conan remove` give each removed row an ARTIFACT_DELETED audit
+          #   row and a peer delete task.
           # Conda follow-ups (artifact-keeper#6586): a non-admin replication
           # header is ignored, a trusted PUT's indexed_at is written in the
           # upload's transaction, a rejected held package's push is cancelled
