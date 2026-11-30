@@ -18,6 +18,8 @@
 #     TRIVY (future) = 8250 + N
 #     NEXUS API      = 8260 + N   (upstreams.nexus profile, brick 2; also clear
 #     NEXUS docker   = 8270 + N    of the rig's fixed ak-nexus-2457 :8071/:8072)
+#     MESH C         = 8280 + N   (peer.mesh-third-instance: instance C of the
+#                                  nightly mesh lane, artifact-keeper#6120)
 #
 # GOTCHA (heeded): pool.sh's `is_up` only greps `docker ps` (running), so a
 # STOPPED container in a slot is misreported as free and the next `up` collides
@@ -39,6 +41,7 @@ dtf_slot_env() {
   export TRIVY_PORT="$((8250 + n))"
   export NEXUS_API_PORT="$((8260 + n))"
   export NEXUS_DOCKER_PORT="$((8270 + n))"
+  export MESH_C_PORT="$((8280 + n))"
 }
 
 # dtf_slot_occupied <N> — return 0 if ANY container (running OR stopped) exists

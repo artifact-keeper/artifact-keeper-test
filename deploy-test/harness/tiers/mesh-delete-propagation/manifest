@@ -1,0 +1,23 @@
+# DTF tier manifest: mesh-delete-propagation  (nightly mesh lane, artifact-keeper#6120)
+# Profile-set: filesystem + peer.second-instance (B) + peer.mesh-third-instance
+# (C). Not a release-gate tier: it runs in .github/workflows/nightly-mesh.yml.
+#
+# B and C are push subscribers of one generic repository on hub A (keys
+# minted on the peers). A delete on A queues a `delete` sync task per
+# subscriber (backend services/peer_instance_service.rs), which A's sync
+# worker sends as DELETE /api/v1/repositories/{key}/artifacts/{path}.
+#
+# THE GATES
+#   (CONTROL) X and Y uploaded on A reach B and C.
+#   (MESH)    X deleted on A: within 120 s neither B nor C has a live row for
+#             X and both answer 404 on its download; A's delete rows for X
+#             end completed, one per peer.
+#   (MESH)    the delete is scoped: Y is still live on B and C, same bytes.
+#   (MESH)    re-upload: new bytes put at X's path on A reach B and C, and
+#             they serve the new bytes, never the deleted ones.
+#
+# Wall clock: about 2 minutes.
+PROFILES="storage.filesystem peer.second-instance peer.mesh-third-instance"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"

@@ -1,0 +1,28 @@
+# DTF tier manifest: mesh-replication  (nightly mesh lane, artifact-keeper#6120)
+# Profile-set: filesystem + peer.second-instance (B) + peer.mesh-third-instance
+# (C): a hub A and two peers, each with its own postgres and /data volume, on
+# the slot's compose network. Not a release-gate tier: it runs in
+# .github/workflows/nightly-mesh.yml, advisory.
+#
+# THE MESH
+# B and C are registered on A with `*` API keys minted on B and C (the key A's
+# sync worker pushes with), and both are push subscribers of one generic
+# repository that exists on all three instances.
+#
+# THE GATES
+#   (SETUP)   all three healthy, peers registered, subscriptions 200; else INFRA.
+#   (MESH)    four uploads on A (4 KiB, 256 KiB, 6 MiB, and a path with a
+#             space and a nested directory) reach BOTH peers within 120 s:
+#             a live row with A's sha256 and the same bytes served on download;
+#             each push row on A ends completed, per peer.
+#   (MESH)    a peer is not an echo source: B and C push nothing back to A
+#             (A's row count for the repository is exactly the uploads).
+#
+# Wall clock: about 2 minutes (three backends boot in parallel, ~1 min).
+# RATE_LIMIT_ENABLED=false: authenticated calls back to back on A, B and C.
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: peer endpoints go through
+# validate_outbound_url and the instances sit on private compose addresses.
+PROFILES="storage.filesystem peer.second-instance peer.mesh-third-instance"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"

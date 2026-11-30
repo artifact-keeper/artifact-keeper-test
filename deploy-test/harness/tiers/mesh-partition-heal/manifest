@@ -1,0 +1,36 @@
+# DTF tier manifest: mesh-partition-heal  (nightly mesh lane, artifact-keeper#6120)
+# Profile-set: filesystem + peer.second-instance (B) + peer.mesh-third-instance
+# (C). Not a release-gate tier: it runs in .github/workflows/nightly-mesh.yml.
+#
+# THE PARTITION
+# C is disconnected from the slot network (`docker network disconnect`): A
+# and B can no longer reach it, while C keeps its own database on the
+# profile's private `meshc` network and stays up. The heal reconnects it with
+# its service alias (`--alias peer-c-backend`), so A resolves the same name to
+# C's new address. Nothing is mocked: A's sync worker, heartbeat probe and
+# stale-peer sweep run for real, on the profile's short clock (10 s probes,
+# 1-minute stale threshold, 10 s max retry backoff); retry counts are the
+# product defaults (SYNC_TASK_MAX_RETRIES 3).
+# (The parked helm lane injected the fault from an ephemeral netadmin debug
+# container; kubectl cannot patch that subresource, which is why its
+# partition-heal never ran. A compose network needs neither.)
+#
+# THE GATES
+#   (CONTROL) a baseline upload D0 reaches B and C.
+#   (CONTROL) the cut is exactly one link: from A's container
+#             peer-c-backend is unreachable and peer-backend answers.
+#   (MESH)    during the partition: W1 uploaded on A right after the cut, D0
+#             deleted on A, then (once A has demoted C to degraded or
+#             offline, <= 150 s) W2 uploaded. B converges on all three
+#             changes; C has none of them (W1 and W2 absent, D0 still live).
+#             The writes made as the link failed are the ones the #6134
+#             finding was about: they must not use up their retries.
+#   (MESH)    after the heal: A has C online again within 90 s, and within
+#             180 s C has W1 and W2 with A's sha256 and D0 deleted, with no
+#             manual sync call; A's push and delete rows for C end completed.
+#
+# Wall clock: about 5 minutes.
+PROFILES="storage.filesystem peer.second-instance peer.mesh-third-instance"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"

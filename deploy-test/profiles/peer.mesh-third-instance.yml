@@ -1,0 +1,105 @@
+# =============================================================================
+# profiles/peer.mesh-third-instance.yml - a third Artifact Keeper instance (C)
+# =============================================================================
+# Stacked on peer.second-instance.yml, this makes a three-instance mesh in one
+# slot: `backend` is the hub (A), `peer-backend` is peer B and `peer-c-backend`
+# is peer C. Used by the nightly mesh lane's mesh-* tiers
+# (.github/workflows/nightly-mesh.yml, artifact-keeper#6120), never by the
+# release gate.
+#
+# C is built like B: its own `peer-c-db` postgres, its own /data volume, its
+# own JWT secret. A reaches it at http://peer-c-backend:8080 on the slot's
+# `dtf` network. C and its database also share a private `meshc` network, and
+# the database is on that one only, so mesh-partition-heal can cut C off from
+# A and B (`docker network disconnect ak-dtf<N>-net ak-dtf<N>-peer-c-backend`)
+# while C keeps its database and stays up.
+#
+#   * ADDS  `peer-c-db` (postgres:16-alpine, no host port; the oracle uses
+#     `docker exec ak-dtf<N>-peer-c-db psql ...`).
+#   * ADDS  `peer-c-backend`, published on 127.0.0.1:${MESH_C_PORT} (8280+N,
+#     harness/lib/ports.sh).
+#   * C runs ${PEER_C_IMAGE} when it is set (the mixed-version tier: the
+#     latest release), else BACKEND_IMAGE.
+#   * PATCHES `backend` (A): network alias `mesh-hub` (the name a peer
+#     registers A by; `backend` is a blocked outbound host), waits for C, and
+#     runs the sync worker on a
+#     short clock, so a nightly tier sees peer state change in seconds:
+#       PEER_HEARTBEAT_INTERVAL_SECS=10      probe each peer every tick
+#       PEER_STALE_THRESHOLD_MINUTES=1       no heartbeat for 1 min: offline
+#       PEER_STALE_CHECK_INTERVAL_TICKS=1    check that every tick
+#       SYNC_TASK_RETRY_BACKOFF_MAX_SECS=10  a failed push is retried within
+#                                            a tick or two (default 300 s)
+#     Retry counts and the #6134 unreachable rule are the defaults.
+#
+# Required vars (run.sh exports them): DTF_SLOT, MESH_C_PORT, BACKEND_IMAGE.
+# =============================================================================
+services:
+  peer-c-db:
+    image: postgres:16-alpine
+    container_name: ak-dtf${DTF_SLOT}-peer-c-db
+    environment:
+      POSTGRES_USER: registry
+      POSTGRES_PASSWORD: registry
+      POSTGRES_DB: artifact_registry
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U registry -d artifact_registry"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [meshc]
+
+  peer-c-backend:
+    image: ${PEER_C_IMAGE:-${BACKEND_IMAGE:?set BACKEND_IMAGE}}
+    container_name: ak-dtf${DTF_SLOT}-peer-c-backend
+    depends_on:
+      peer-c-db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://registry:registry@peer-c-db:5432/artifact_registry
+      STORAGE_PATH: /data/storage
+      BACKUP_PATH: /data/backups
+      PLUGINS_DIR: /data/plugins
+      JWT_SECRET: dtf-nonprod-peer-c-ember-fjord-81b5c03e9d27
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-TestRunner!2026secure}
+      RUST_LOG: ${RUST_LOG:-info}
+      HOST: 0.0.0.0
+      PORT: "8080"
+      STORAGE_BACKEND: filesystem
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      UPSTREAM_ALLOW_PRIVATE_IPS: ${UPSTREAM_ALLOW_PRIVATE_IPS:-false}
+    ports:
+      - "127.0.0.1:${MESH_C_PORT:?set MESH_C_PORT}:8080"
+    volumes:
+      - dtf_peer_c_data:/data
+    logging:
+      driver: json-file
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 10s
+      start_period: 40s
+      retries: 24
+    networks: [dtf, meshc]
+
+  backend:
+    depends_on:
+      peer-c-backend:
+        condition: service_healthy
+    # A peer registers A as http://mesh-hub:8080: `backend` is on the
+    # backend's outbound-URL hostname blocklist (api/validation.rs).
+    networks:
+      dtf:
+        aliases: [mesh-hub]
+    environment:
+      PEER_HEARTBEAT_INTERVAL_SECS: "10"
+      PEER_STALE_THRESHOLD_MINUTES: "1"
+      PEER_STALE_CHECK_INTERVAL_TICKS: "1"
+      SYNC_TASK_RETRY_BACKOFF_MAX_SECS: "10"
+
+networks:
+  meshc:
+    name: ak-dtf${DTF_SLOT}-meshc-net
+
+volumes:
+  dtf_peer_c_data:
+    name: ak-dtf${DTF_SLOT}_peer_c_data
