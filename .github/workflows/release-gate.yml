@@ -4273,10 +4273,13 @@ jobs:
           # list them and micromamba installs the noarch one
           # (artifact-keeper#6532, conda-migration-subdir-path;
           # upstreams.mock-artifactory-conda + client.conda, under a minute).
+          # A hosted VS Code gallery, and a Virtual over it, answer every
+          # extension with "flags":"public" (artifact-keeper#6514,
+          # vscode-hosted-gallery-flags; filesystem, seconds).
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-contrib-formats
-            tiers: conda-migration-subdir-path
+            tiers: conda-migration-subdir-path vscode-hosted-gallery-flags
           # 1.13.0 (artifact-keeper#4184, fixtures #4187): POST
           # /api/v1/conda/{repo}/warm fills a Remote's proxy cache from an
           # ingested 1k lockfile (deploy-test/fixtures/conda/gen-channel.sh,
