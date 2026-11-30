@@ -4635,6 +4635,16 @@ jobs:
           # cannot see this. Backend axis, so the published adapter :1.
           - group: sbom-license-trivy-1.12.4
             tiers: sbom-license-expression-trivy
+          # 1.13.0 (artifact-keeper#6588, #6333): no lifecycle policy trashes
+          # a child manifest a live index still references, so every platform
+          # of a multi-arch image keeps pulling by digest
+          # (lifecycle-oci-held-child); a sweep and a REST delete in a Gradle
+          # repository drop the stored maven-metadata.xml
+          # (gradle-delete-stored-metadata). Filesystem only, under a minute
+          # together. Advisory until the backend PR merges, then they move to
+          # dtf-gate's fixes-1.13.0-robustness.
+          - group: lifecycle-1.13.0-lc3-pending
+            tiers: lifecycle-oci-held-child gradle-delete-stored-metadata
     env:
       BACKEND_TAG: ${{ inputs.backend_tag }}
       BACKEND_DIGEST: ${{ inputs.backend_digest }}

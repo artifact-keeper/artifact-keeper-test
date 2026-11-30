@@ -659,7 +659,8 @@ case "$CMD" in
              lifecycle-sweep-derived-state verify-skip-client-verified-oci \
              verify-skip-client-verified-oci-default go-zip-gomod-size-bound \
              maven-virtual-metadata-strict webhook-response-body-bound \
-             lifecycle-oci-edges-retire-fanout; do
+             lifecycle-oci-edges-retire-fanout lifecycle-oci-held-child \
+             gradle-delete-stored-metadata; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;

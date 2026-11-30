@@ -168,14 +168,22 @@ GC1="$(gc_dry)"; GC1_CODE="$CODE"
 KEEP_PULL="$(curl -s -o /dev/null -w '%{http_code}' "${OCI_AUTH[@]}" -H "Accept: $MT" "$BASE/v2/$REPO/app/manifests/keep")"
 LIVE_PULL="$(curl -s -o /dev/null -w '%{http_code}' "${OCI_AUTH[@]}" -H "Accept: $IT" "$BASE/v2/$REPO/app/manifests/live")"
 HELD_PULL="$(curl -s -o /dev/null -w '%{http_code}' "${OCI_AUTH[@]}" -H "Accept: $MT" "$BASE/v2/$REPO/app/manifests/${D_HELD}")"
+# artifact-keeper#6588: from its fix on, the sweep spares the held child's row
+# (5 removed); before it, the sweep trashed it too (6). Tier
+# lifecycle-oci-held-child gates that. Until it joins the required gate (after
+# artifact-keeper#6609 merges), this control accepts either, and only either:
+# the held child's row is trashed 0 or 1 times. Then pin WANT_REMOVED to 5.
+HELD_TRASHED="$(psql_q "SELECT count(*) FROM artifacts WHERE repository_id='${REPO_ID}' AND is_deleted = true AND storage_key = 'oci-manifests/${D_HELD}'")"
+case "$HELD_TRASHED" in 0|1) WANT_REMOVED=$((5 + HELD_TRASHED)) ;; *) WANT_REMOVED="" ;; esac
 
-begin_test "CONTROL: the OCI fixture is pushed and indexed, and the sweep removes exactly the six aged manifests"
+begin_test "CONTROL: the OCI fixture is pushed and indexed, and the sweep removes exactly the five aged manifests (and the held child before artifact-keeper#6588)"
 reset_case
 note "push errors: ${ERR:-none}; swept digests' rows before (records refs blobrefs subjects): ${IDX_BEFORE}; aged ${AGED_O}; execute ${EX_CODE} removed ${REMOVED}"
 [ -z "$ERR" ] || fail_g "a push failed:${ERR}"
 [ "$IDX_BEFORE" = "5 2 8 1" ] || fail_g "the swept digests' OCI index rows before the sweep are [${IDX_BEFORE}], want [5 2 8 1]"
 [ "$AGED_O" = 6 ] || fail_g "aging touched ${AGED_O} rows, want 6 (five, and the held child)"
-{ is_2xx "$EX_CODE" && [ "$REMOVED" = 6 ]; } || fail_g "the sweep answered ${EX_CODE}, removed '${REMOVED}' (want 6)"
+[ -n "$WANT_REMOVED" ] || fail_g "the held child's trashed rows are '${HELD_TRASHED}', want 0 or 1"
+{ is_2xx "$EX_CODE" && [ "$REMOVED" = "$WANT_REMOVED" ]; } || fail_g "the sweep answered ${EX_CODE}, removed '${REMOVED}' (want ${WANT_REMOVED}: five, plus the held child when the sweep trashed it)"
 finish_case "the OCI fixture or sweep is not as expected"
 
 begin_test "CONTROL: the fresh image keeps its OCI index rows and is still pulled"
@@ -188,9 +196,9 @@ finish_case "the sweep touched a live image"
 begin_test "CONTROL: an expired child pushed by digest and held by a fresh tagged index keeps its record, edge and blob refs, and the index still pulls"
 reset_case
 note "held child rows before [${HELD_BEFORE}] after [${HELD_AFTER}]; GET app:live ${LIVE_PULL}; GET app@${D_HELD} ${HELD_PULL}"
-# Not gated: the child itself answers 404 by digest after the sweep, on main
-# too (the sweep trashes its row; artifact-keeper#6588). The unwind must not
-# make it worse: its record, edge and blob refs stay.
+# Not gated here: before artifact-keeper#6588 the sweep trashed the child's
+# row, so it answered 404 by digest; tier lifecycle-oci-held-child gates the
+# pull. The unwind must not make it worse: its record, edge and blob refs stay.
 [ "$HELD_BEFORE" = "1 1 2 0" ] && [ "$HELD_AFTER" = "1 1 2 0" ] || fail_g "the held child's rows changed: [${HELD_BEFORE}] -> [${HELD_AFTER}] (want [1 1 2 0] both)"
 [ "$LIVE_PULL" = 200 ] || fail_g "GET app:live answered ${LIVE_PULL}"
 finish_case "the sweep unwound a child a live index still references"

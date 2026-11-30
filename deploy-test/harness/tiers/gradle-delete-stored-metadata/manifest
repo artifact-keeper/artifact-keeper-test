@@ -1,0 +1,31 @@
+# DTF tier manifest: gradle-delete-stored-metadata  (artifact-keeper#6333, the
+# lifecycle sweep derived-state audit)
+#
+# THE BUG
+#   A Gradle repository is served by the Maven handler, and a Gradle (or
+#   maven-publish) upload stores the group-level maven-metadata.xml the
+#   client sends. The download path serves that stored document before it
+#   generates one. A delete must drop it so the next GET regenerates the
+#   version list from the live rows (#2845), but both the REST delete and the
+#   lifecycle sweep's derived-state step did that only for format `maven`: in
+#   a Gradle repository the stored document kept listing a removed version
+#   for good, so Gradle kept resolving it and the download then 404ed.
+#
+# THE ORACLE (oracle.sh)
+#   A Gradle and a Maven repository each get 1.0.0, 2.0.0 and 3.0.0 (pom +
+#   jar) and a stored GA maven-metadata.xml listing all three. 2.0.0 is
+#   backdated with SQL and a max_age_days policy is executed; then the stored
+#   document is uploaded again and 3.0.0 is removed with the REST delete.
+#   After each, the GA document is read back.
+#   FIX cases (Gradle): after the sweep the document no longer lists 2.0.0;
+#   after the REST delete it no longer lists 3.0.0; 1.0.0 stays listed.
+#   CONTROLs: uploads and stored documents served; exact sweep count; the
+#   Maven repository passes the same probes (on main too).
+#   FIX cases are RED on main and GREEN on the fix.
+#
+# PROFILES
+#   Filesystem storage only.
+COVERS="6333"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
