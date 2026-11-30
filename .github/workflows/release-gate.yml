@@ -4272,10 +4272,18 @@ jobs:
           # follower of the cancelled fill is still served
           # (proxy-upstream-limits-opt-out). upstreams.mock-upstream-limits,
           # under a minute each.
+          # A lifecycle sweep removes the oci_manifests records and the ref,
+          # blob-ref and subject edges of the manifests it leaves untagged,
+          # so storage GC can reclaim them at once; the rows a migration
+          # re-run and the Debian backfill retire get a peer delete task, an
+          # ARTIFACT_DELETED audit row and a search delete
+          # (artifact-keeper#6581, lifecycle-oci-edges-retire-fanout;
+          # search.mock-opensearch and upstreams.mock-artifactory-catalog,
+          # about a minute).
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-robustness
-            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename proxy-upstream-limits proxy-upstream-limits-opt-out
+            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename proxy-upstream-limits proxy-upstream-limits-opt-out lifecycle-oci-edges-retire-fanout
           # 1.13.0 contributor format fixes, each through the real client or
           # the wire protocol.
           # A noarch and a linux-64 conda package migrated from an
@@ -4621,17 +4629,6 @@ jobs:
           # cannot see this. Backend axis, so the published adapter :1.
           - group: sbom-license-trivy-1.12.4
             tiers: sbom-license-expression-trivy
-          # 1.13.0 (artifact-keeper#6581): a lifecycle sweep removes the
-          # oci_manifests records and the ref, blob-ref and subject edges of
-          # the manifests it leaves untagged, so storage GC can reclaim them
-          # at once; the rows a migration re-run and the Debian backfill
-          # retire get a peer delete task, an ARTIFACT_DELETED audit row and a
-          # search delete (lifecycle-oci-edges-retire-fanout;
-          # search.mock-opensearch and upstreams.mock-artifactory-catalog,
-          # about a minute). Advisory until artifact-keeper#6587 merges, then
-          # it moves to dtf-gate's fixes-1.13.0-robustness.
-          - group: lifecycle-1.13.0-pending
-            tiers: lifecycle-oci-edges-retire-fanout
     env:
       BACKEND_TAG: ${{ inputs.backend_tag }}
       BACKEND_DIGEST: ${{ inputs.backend_digest }}
