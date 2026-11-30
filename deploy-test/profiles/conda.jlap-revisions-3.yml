@@ -1,0 +1,12 @@
+# =============================================================================
+# profiles/conda.jlap-revisions-3.yml: a small JLAP window
+# (AK_CONDA_JLAP_REVISIONS=3, default 8) for the conda-jlap-trim-batched tier
+# (artifact-keeper#5005)
+# =============================================================================
+# Three revisions kept per subdir, so the JLAP keeps at least two patch lines
+# and the window fills after two channel changes instead of seven.
+# =============================================================================
+services:
+  backend:
+    environment:
+      AK_CONDA_JLAP_REVISIONS: "3"

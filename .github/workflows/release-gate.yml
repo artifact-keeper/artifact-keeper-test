@@ -4280,10 +4280,20 @@ jobs:
           # (artifact-keeper#6581, lifecycle-oci-edges-retire-fanout;
           # search.mock-opensearch and upstreams.mock-artifactory-catalog,
           # about a minute).
+          # Conda follow-ups (artifact-keeper#6586): a non-admin replication
+          # header is ignored, a trusted PUT's indexed_at is written in the
+          # upload's transaction, a rejected held package's push is cancelled
+          # and a failed re-mark is counted (#6561, conda-cep47-followups;
+          # peer.second-instance, about a minute); a JLAP window trimmed in
+          # batches (#5005, conda-jlap-trim-batched, seconds); synthesised
+          # Remote shards that make one flight per subdir, hold no transaction
+          # through the parse and sweep leftover spill directories at startup
+          # (#5005, conda-remote-shards-synth-flight, upstreams.mock-conda,
+          # under a minute).
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-robustness
-            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename proxy-upstream-limits proxy-upstream-limits-opt-out lifecycle-oci-edges-retire-fanout
+            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename proxy-upstream-limits proxy-upstream-limits-opt-out lifecycle-oci-edges-retire-fanout conda-cep47-followups conda-jlap-trim-batched conda-remote-shards-synth-flight
           # 1.13.0 contributor format fixes, each through the real client or
           # the wire protocol.
           # A noarch and a linux-64 conda package migrated from an

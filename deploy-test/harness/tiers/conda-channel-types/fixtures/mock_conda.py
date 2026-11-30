@@ -48,6 +48,17 @@
 #           package upstream and expects it after the remote's refresh).
 #           Starts with dtfsyn-alpha 1.0 (.tar.bz2), dtfsyn-alpha 2.0 (.conda)
 #           and dtfsyn-beta 1.0.
+#   /flight/<tag>/ publishes the /synth/ records as noarch/repodata.json.bz2
+#           only, each GET answered after FLIGHT_DELAY_SECS (1.5 s), and
+#           counts its GETs per path: `GET /__hits?path=<path>` answers the
+#           count. A fresh <tag> per run gives a fresh count (the
+#           conda-remote-shards-synth-flight tier, artifact-keeper#5005,
+#           checks that concurrent first requests fetch it once).
+#   /bulk/  publishes a large noarch/repodata.json.bz2 (no shard index) once
+#           `POST /__bulk/build?records=<n>` has built it: n records over
+#           n/100 package names. Built on request, so tiers that never ask
+#           pay nothing (conda-remote-shards-synth-flight, #5005: a parse
+#           long enough to see where the store transaction opens).
 #
 # Env: MOCK_PORT (default 80), MOCK_MARKER (default dtfmockconda).
 # `/__readyz` answers `ok` for the compose healthcheck.
@@ -250,6 +261,30 @@ def synth_repodata_bz2():
     return bz2.compress(js(doc))
 
 
+FLIGHT_DELAY_SECS = 1.5
+HITS_LOCK = threading.Lock()
+HITS = {}
+BULK = {"body": None}
+
+
+def bulk_build(records):
+    names = max(1, records // 100)
+    packages = {}
+    for i in range(records):
+        name = f"dtfbulk-{i % names:05d}"
+        version = f"1.{i // names}"
+        packages[f"{name}-{version}-0.tar.bz2"] = record(name, version)
+    doc = {
+        "info": {"subdir": "noarch"},
+        "packages": packages,
+        "packages.conda": {},
+        "removed": [],
+        "repodata_version": 1,
+    }
+    BULK["body"] = bz2.compress(js(doc), compresslevel=1)
+    return len(BULK["body"])
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -271,6 +306,32 @@ class Handler(BaseHTTPRequestHandler):
             path = path.replace("//", "/")
         if path.startswith("/fail/"):
             self._send(500, "text/plain", b"mock-conda: forced failure", head)
+            return
+        if not head and path.startswith("/flight/"):
+            with HITS_LOCK:
+                HITS[path] = HITS.get(path, 0) + 1
+        if path == "/__hits":
+            from urllib.parse import parse_qs, urlsplit
+
+            want = parse_qs(urlsplit(self.path).query).get("path", [""])[0]
+            with HITS_LOCK:
+                count = HITS.get(want, 0)
+            self._send(200, "text/plain", str(count).encode(), head)
+            return
+        if path.startswith("/flight/") and path.endswith("/noarch/repodata.json.bz2"):
+            import time
+
+            time.sleep(FLIGHT_DELAY_SECS)
+            self._send(200, "application/x-bzip2", synth_repodata_bz2(), head)
+            return
+        if path.startswith("/flight/"):
+            self._send(404, "text/plain", b"not found", head)
+            return
+        if path == "/bulk/noarch/repodata.json.bz2" and BULK["body"] is not None:
+            self._send(200, "application/x-bzip2", BULK["body"], head)
+            return
+        if path.startswith("/bulk/"):
+            self._send(404, "text/plain", b"not found", head)
             return
         if path == "/synth/noarch/repodata.json.bz2":
             self._send(200, "application/x-bzip2", synth_repodata_bz2(), head)
@@ -300,6 +361,11 @@ class Handler(BaseHTTPRequestHandler):
         from urllib.parse import parse_qs, urlsplit
 
         parts = urlsplit(self.path)
+        if parts.path == "/__bulk/build":
+            n = int(parse_qs(parts.query).get("records", ["1000"])[0])
+            size = bulk_build(n)
+            self._send(200, "text/plain", str(size).encode())
+            return
         if parts.path != "/__synth/add":
             self._send(404, "text/plain", b"not found")
             return

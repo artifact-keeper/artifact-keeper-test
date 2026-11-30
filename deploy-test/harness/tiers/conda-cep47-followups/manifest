@@ -1,0 +1,34 @@
+# DTF tier manifest: conda-cep47-followups  (artifact-keeper#6561; fixed in 1.13.0)
+# Profile-set: filesystem + a real second Artifact Keeper instance
+# (peer.second-instance: `peer-backend` with its own `peer-db`, same image,
+# published on 127.0.0.1:${TRIVY_PORT}), as conda-cep47-indexed-timestamp.
+#
+# THE BUGS (follow-ups of CEP 47 `indexed_timestamp`, #6525 / #6527)
+# #6561  1. A trusted single-request replication PUT wrote the X-Artifact-
+#           Indexed-At time after the upload committed, so the row was first
+#           committed with this server's own time and rewritten after.
+#        3. The delayed shard re-mark that follows a failed first-listing
+#           stamp dropped its error silently.
+#        5. The push of a hosted conda package rejected while held stayed
+#           `pending` for good (the claim never picks it).
+#        2. (control) A caller that is not an administrator sending both the
+#           replication header and X-Artifact-Indexed-At must be ignored.
+#
+# THE FIX (1.13.0)
+#        the time is written in the upload's own transaction; the failure is
+#        logged and counted in ak_conda_index_remark_failures_total; the sync
+#        worker's stale-check sweep cancels the push.
+#
+# THE PRIMITIVES
+#   a throwaway trigger on `artifacts` logging txid_current() per write of a
+#   non-null indexed_at on one path (dropped right after); POST
+#   /api/v1/quarantine/{id}/reject; the dirty-mark function renamed for 4 s
+#   (restored by a trap) while the row is held FOR UPDATE; /api/v1/admin/metrics.
+#
+# Every FIX case is RED on main before the fix and GREEN with it; every CONTROL
+# holds on both.
+PROFILES="storage.filesystem peer.second-instance"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
+COVERS="6561"

@@ -1,0 +1,33 @@
+# DTF tier manifest: conda-jlap-trim-batched  (artifact-keeper#5005; fixed in
+#   1.13.0)
+# Profile-set: filesystem / single, conda.jlap-revisions-3.
+#
+# THE BUG (1.12.x)
+# #5005  a hosted subdir's JLAP dropped its oldest patch line on every change
+#        once its window was full (AK_CONDA_JLAP_REVISIONS - 1 lines). A trim
+#        moves every line's byte offset, so the range request a JLAP client
+#        sends from its saved position no longer continued the file it held:
+#        every refresh in steady state paid a failed range plus a full JLAP
+#        download.
+#
+# THE FIX (1.13.0)
+#        the window is trimmed in batches: the JLAP grows to twice its patch
+#        lines and is then cut back to them, so between trims the file only
+#        grows at its end and a client's range continues it.
+#
+# THE PRIMITIVES
+#   PUT /conda/{hosted}/noarch/{file}                uploads (fixtures/conda/build.sh)
+#   GET /conda/{hosted}/noarch/repodata.json         renders the revision
+#   GET /conda/{hosted}/noarch/repodata.jlap         full, and with
+#       Range: bytes=<offset of the footer the client last saw>-
+#   fixtures/jlap_splice.py checks the BLAKE2b chain of a JLAP, and of the
+#   bytes a client holds up to its saved footer followed by the 206 body.
+#
+# With 3 revisions the JLAP keeps 2 lines. After the uploads 2..6 it holds
+# 1, 2, 3, 4, 2 lines with the fix (1, 2, 2, 2, 2 on main).
+#
+# Oracle (discriminating, RELEASE_GATE=1): see oracle.sh's header.
+PROFILES="storage.filesystem conda.jlap-revisions-3"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+COVERS="5005"

@@ -1,0 +1,38 @@
+# DTF tier manifest: conda-remote-shards-synth-flight  (artifact-keeper#5005;
+#   fixed in 1.13.0)
+# Profile-set: filesystem / single, upstreams.mock-conda.
+#
+# THE BUGS (1.12.x, synthesised CEP-16 shards for a Remote whose upstream
+# publishes no shard index, #4178)
+# #5005  (a) concurrent first requests for one subdir each fetched and held
+#            the compressed upstream document while they queued for the
+#            rebuild;
+#        (b) the rebuild opened its transaction, took the subdir lock and then
+#            parsed the whole document, so a pooled connection sat idle in a
+#            transaction for the length of the parse;
+#        (c) the spill directories (ak-conda-shard-synth-*) of a process killed
+#            mid-synthesis stayed in TMPDIR for good.
+#
+# THE FIX (1.13.0)
+#        a per-subdir single flight before the upstream fetch; parse and
+#        encode to spill files first, then open the transaction for the
+#        writes only; a startup sweep of spill directories untouched for an
+#        hour.
+#
+# THE PRIMITIVES
+#   mock-conda `/flight/<tag>/`: the /synth/ records as repodata.json.bz2
+#     only, each GET delayed 1.5 s, `GET /__hits?path=` counts them
+#   mock-conda `/bulk/`: `POST /__bulk/build?records=300000` (3,000 names,
+#     about 90 MB of JSON, 17 MB of bz2)
+#   GET /conda/{remote}/noarch/repodata_shards.msgpack.zst
+#   pg_stat_activity and pg_locks (advisory class 0x4178) sampled every
+#     0.2 s during six concurrent first requests for the bulk subdir
+#   docker restart of the backend with spill directories planted in its
+#     TMPDIR by `docker cp -a` (one dated two hours back, one fresh)
+#
+# Oracle (discriminating, RELEASE_GATE=1): see oracle.sh's header.
+PROFILES="storage.filesystem upstreams.mock-conda"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
+COVERS="5005"
