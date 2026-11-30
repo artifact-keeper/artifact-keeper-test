@@ -4276,10 +4276,14 @@ jobs:
           # A hosted VS Code gallery, and a Virtual over it, answer every
           # extension with "flags":"public" (artifact-keeper#6514,
           # vscode-hosted-gallery-flags; filesystem, seconds).
+          # Conan 2 `conan list "pkg/*"` and `conan list pkg/1.0` find a
+          # hosted recipe on the Local and through a Virtual
+          # (artifact-keeper#6501, conan-search-reference; client.conan,
+          # about a minute with the pip install).
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-contrib-formats
-            tiers: conda-migration-subdir-path vscode-hosted-gallery-flags
+            tiers: conda-migration-subdir-path vscode-hosted-gallery-flags conan-search-reference
           # 1.13.0 (artifact-keeper#4184, fixtures #4187): POST
           # /api/v1/conda/{repo}/warm fills a Remote's proxy cache from an
           # ingested 1k lockfile (deploy-test/fixtures/conda/gen-channel.sh,
