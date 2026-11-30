@@ -4278,6 +4278,20 @@ jobs:
           # (artifact-keeper#6581, lifecycle-oci-edges-retire-fanout;
           # search.mock-opensearch and upstreams.mock-artifactory-catalog,
           # about a minute).
+          # Not gated yet, red on main until their contributor PRs merge; each
+          # runs on its own (deploy-test/harness/run.sh <tier>). Add them to
+          # this group's tiers once the PR is on main:
+          #   go-remote-untagged-list-cached (artifact-keeper#6577, PR #6596;
+          #   upstreams.mock-files, seconds): a Go Remote caches an untagged
+          #   module's empty @v/list, 3 reads make 1 upstream request.
+          #   npm-attestations-url-in-repo (artifact-keeper#6572, PR #6600;
+          #   upstreams.mock-files, seconds): a proxied packument's
+          #   dist.attestations.url is under the Remote or Virtual, and its
+          #   pathname answers the upstream's bundle.
+          #   security-deleted-artifact-scans (artifact-keeper#5244, PR #6322;
+          #   filesystem, under a minute): a trashed artifact leaves the scan
+          #   listings (total included) and the Incus and Helm scores, and
+          #   keeps its own scan listing.
           # Conda follow-ups (artifact-keeper#6586): a non-admin replication
           # header is ignored, a trusted PUT's indexed_at is written in the
           # upload's transaction, a rejected held package's push is cancelled

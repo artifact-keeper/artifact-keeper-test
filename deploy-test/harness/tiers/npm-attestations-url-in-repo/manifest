@@ -1,0 +1,39 @@
+# DTF tier manifest: npm-attestations-url-in-repo  (artifact-keeper#6572, PR #6600)
+# Profile-set: filesystem + upstreams.mock-files (the run-time-filled upstream
+# from the proxy-download-ledger tier: the oracle stores the packuments, the
+# tarball and the attestation bundles over its control API and reads per-path
+# request counters). Next to npm-contract-1120's attestation cases (#5345,
+# #5870), which cover the attestation endpoint itself; this tier covers the
+# URL a proxied packument advertises for it.
+#
+# THE BUG (#6572)
+#   A Remote (and a Virtual over it) served the upstream's packument with the
+#   upstream's `dist.attestations.url`. npm keeps only the pathname of that URL
+#   and resolves it against the registry's origin, so with a registry under
+#   `/npm/<repo>/` `npm audit signatures` asked `/-/npm/v1/attestations/...`
+#   (here `/npm/-/npm/v1/attestations/...`) outside any repository and failed
+#   with E404 for every package with provenance. The repository's own
+#   attestation endpoint already proxied the upstream's answer.
+#
+# THE GATES (an unscoped and a scoped package, each with dist.attestations on
+# the mock; the oracle resolves the advertised URL the way npm does: its
+# pathname against the registry origin)
+#   (FIX)     through the Remote and through a Virtual over it, every
+#             `dist.attestations.url` names `/npm/<that repo>/-/npm/v1/
+#             attestations/<pkg>@<version>`, and its pathname answers 200 with
+#             the upstream's bundle (main: the upstream URL, whose pathname is
+#             404 E404). The mock sees the attestation request.
+#   (CONTROL) both images: the repository's attestation endpoint answers the
+#             bundle when asked directly; `dist.attestations.provenance` is
+#             kept; the tarball downloads through the Remote with the
+#             packument's sha512 integrity; a version with no attestations
+#             gains none.
+#
+# RED on main `sha-d2d5f22`; GREEN on artifact-keeper#6600.
+# RATE_LIMIT_ENABLED=false: ~30 authenticated calls back to back.
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: the mock upstream is on a private subnet.
+PROFILES="storage.filesystem upstreams.mock-files"
+ORACLE="oracle.sh"
+COVERS="6572"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"

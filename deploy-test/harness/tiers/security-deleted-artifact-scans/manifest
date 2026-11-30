@@ -1,0 +1,50 @@
+# DTF tier manifest: security-deleted-artifact-scans  (artifact-keeper#5244, PR #6322)
+# Profile-set: filesystem only. The scans are external findings ingested with
+# POST /api/v1/security/findings/external (a completed scan row plus its
+# findings, and a score recalculation), so no scanner runs.
+#
+# THE BUG (#5244)
+#   The results of a deleted artifact stayed on the security pages:
+#   * the scan listings, `GET /api/v1/security/scans` and
+#     `GET /api/v1/repositories/{key}/security/scans`, kept listing (and
+#     counting in `total`) the scans of a soft-deleted (trashed) artifact;
+#   * a delete that soft-deletes in bulk SQL and publishes no
+#     `artifact.deleted` event (the Incus image DELETE, the ChartMuseum chart
+#     DELETE, `conan remove`, a lifecycle run) never reached the score
+#     refresher, so the repository kept the deleted artifact's findings in its
+#     grade and counts until its next scan.
+#   One artifact's own listing, `/api/v1/security/artifacts/{id}/scans`, keeps
+#   showing them, so an admin still sees them in the trash.
+#
+# THE SETUP: an Incus, a Helm and a generic Local, each holding a "gone" and a
+#   "kept" artifact. Each gone artifact gets one critical and one high
+#   finding, each kept one a low. Then: the Incus image DELETE, the ChartMuseum
+#   DELETE and the REST artifact DELETE trash the three gone artifacts.
+#
+# THE GATES
+#   (FIX)     `GET /api/v1/security/scans` leaves out the three trashed
+#             artifacts' scans and its `total` drops by 3; each repository's
+#             scan listing holds only the kept artifact's scan, `total` 1
+#             (main: every scan, totals unchanged).
+#   (FIX)     the Incus and the Helm repository's score counts only the kept
+#             artifact's low finding within 20 s of the delete: critical 0,
+#             high 0, total_findings 1 (main: 1 / 1 / 3 until the next scan).
+#   (CONTROL) both images: each ingest is a completed scan and the scores
+#             count all six findings before the deletes; the three artifacts
+#             are in the trash; the generic repository's score drops to the
+#             kept finding after the REST delete (that delete publishes
+#             `artifact.deleted`, so the score probe works on main);
+#             `/security/artifacts/{id}/scans` still lists each trashed
+#             artifact's scan; restoring the generic artifact from the trash
+#             puts its scan back in the repository listing.
+#
+# NOTE: artifact-keeper#6543 makes the ChartMuseum DELETE publish
+#   `artifact.deleted`; once it merges the Helm score case also passes on an
+#   image without #6322. The Incus case still needs #6322.
+#
+# RED on main `sha-d2d5f22`; GREEN on artifact-keeper#6322.
+# RATE_LIMIT_ENABLED=false: ~40 authenticated calls back to back.
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+COVERS="5244"
+RATE_LIMIT_ENABLED="false"

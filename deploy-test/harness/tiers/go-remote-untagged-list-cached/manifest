@@ -1,0 +1,36 @@
+# DTF tier manifest: go-remote-untagged-list-cached  (artifact-keeper#6577, PR #6596)
+# Profile-set: filesystem + upstreams.mock-files (the run-time-filled upstream
+# from the proxy-download-ledger tier: the oracle stores the Go module files
+# over its control API and reads per-path GET / HEAD counters).
+#
+# THE BUG (#6577)
+#   A Go module with no tagged version (golang.org/x/exp, github.com/munnerz/
+#   goautoneg, ...) lists no versions: its upstream answers `@v/list` with 200
+#   and an empty body. The proxy cache refuses every zero-byte body, so a Go
+#   Remote fetched that empty list from the upstream on every request (and
+#   logged a WARN each time) instead of caching it for the metadata TTL.
+#   The mock serves the untagged module the way artifact-keeper-test#891's
+#   tests/lib/mock-upstream.py fixture does: `@v/list` 200 with 0 bytes and an
+#   `@latest` naming a pseudo-version.
+#
+# THE GATES
+#   (FIX)     three reads of the untagged module's `@v/list` through a Go
+#             Remote cause exactly 1 upstream request (main: 3), and each read
+#             answers 200 with an empty body. A fourth read 2 s later still
+#             adds none.
+#   (CONTROL) both images: the mock answers the list itself as 200 with 0
+#             bytes; the Remote's first read answers 200 empty; a tagged
+#             module's `@v/list` (v1.0.0) is read three times with exactly 1
+#             upstream request and the right body; the untagged module's
+#             `@latest` answers the pseudo-version; a module the upstream does
+#             not have answers 404 and stays uncached (a second read asks the
+#             upstream again).
+#
+# RED on main `sha-d2d5f22`; GREEN on artifact-keeper#6596.
+# RATE_LIMIT_ENABLED=false: ~20 authenticated calls back to back.
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: the mock upstream is on a private subnet.
+PROFILES="storage.filesystem upstreams.mock-files"
+ORACLE="oracle.sh"
+COVERS="6577"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
