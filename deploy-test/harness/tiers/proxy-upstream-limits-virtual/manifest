@@ -1,0 +1,42 @@
+# DTF tier manifest: proxy-upstream-limits-virtual  (artifact-keeper#6589)
+# Profile-set: filesystem + upstreams.mock-upstream-limits (the stdlib-python
+# upstream of proxy-upstream-limits on 172.16.<slot>.76; its fixture lives in
+# that tier's directory). Default fill settings.
+#
+# THE GAP (#6589)
+#   #6400 (PR #6585) made a Remote refuse a fetch by its own upstream limits:
+#   429 UPSTREAM_BUDGET_EXCEEDED with Retry-After once its daily budget is
+#   spent, 502 UPSTREAM_OBJECT_TOO_LARGE for an object over max_object_bytes.
+#   The shared generic download walk of a virtual answers that refusal, but
+#   the OCI blob and manifest walks and the npm and PyPI metadata walks folded
+#   it into their generic 503, and so did the direct Remote /v2 blob and
+#   manifest pulls: the client is told to retry shortly when it should wait
+#   until the budget resets, or not retry at all.
+#
+# THE GATES (FIX: RED on main, GREEN with #6589)
+#   oci-budget     an OCI Remote with bytes_per_day 1 that has read a blob:
+#                  a cold blob through a virtual over it answers 429 with
+#                  Retry-After and the OCI code TOOMANYREQUESTS, four times in
+#                  a row (the member breaker does not open), never reaching
+#                  the upstream; the same blob pulled from the Remote directly
+#                  and a manifest by tag through the virtual answer the same.
+#   oci-too-large  an OCI Remote with max_object_bytes 1 MiB: a 2 MiB blob
+#                  through a virtual over it answers 502 with the OCI code
+#                  UPSTREAM_OBJECT_TOO_LARGE.
+#   npm-budget     an npm Remote with bytes_per_day 1 that has read one
+#                  packument: a cold packument through a virtual over it
+#                  answers 429 with Retry-After.
+#   pypi-too-large a PyPI Remote with max_object_bytes 64: the simple index of
+#                  a project through a virtual over it answers 502
+#                  UPSTREAM_OBJECT_TOO_LARGE.
+#   (CONTROL)      both images: a virtual whose first member refuses the blob
+#                  as too large serves it from its second member (fall-through),
+#                  and a blob under every limit is pulled intact.
+#
+# RATE_LIMIT_ENABLED=false: ~40 calls back to back.
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: the mock upstream is on a private subnet.
+PROFILES="storage.filesystem upstreams.mock-upstream-limits"
+ORACLE="oracle.sh"
+COVERS="6589"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
