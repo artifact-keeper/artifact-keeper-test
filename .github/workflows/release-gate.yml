@@ -4265,6 +4265,18 @@ jobs:
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-robustness
             tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename
+          # 1.13.0 contributor format fixes, each through the real client or
+          # the wire protocol.
+          # A noarch and a linux-64 conda package migrated from an
+          # Artifactory-shaped source keep their <subdir>/<file> path, so
+          # the conda_native destination's repodata.json and CEP-16 shards
+          # list them and micromamba installs the noarch one
+          # (artifact-keeper#6532, conda-migration-subdir-path;
+          # upstreams.mock-artifactory-conda + client.conda, under a minute).
+          # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
+          # candidate. Local containers only, so required.
+          - group: fixes-1.13.0-contrib-formats
+            tiers: conda-migration-subdir-path
           # 1.13.0 (artifact-keeper#4184, fixtures #4187): POST
           # /api/v1/conda/{repo}/warm fills a Remote's proxy cache from an
           # ingested 1k lockfile (deploy-test/fixtures/conda/gen-channel.sh,
