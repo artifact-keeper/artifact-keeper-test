@@ -1,0 +1,29 @@
+# DTF tier manifest: mesh-mixed-version  (nightly mesh lane, artifact-keeper#6120)
+# Profile-set: filesystem + peer.second-instance (B) + peer.mesh-third-instance
+# (C), with C on the LATEST RELEASE image: PEER_C_IMAGE is taken from
+# MESH_RELEASE_IMAGE, which .github/workflows/nightly-mesh.yml resolves (the
+# newest non-prerelease artifact-keeper release, or its peer_tag input). A
+# and B run the candidate. Not a release-gate tier.
+#
+# An operator upgrades a mesh one instance at a time, so a main hub must keep
+# replicating to a peer still on the last release, and a hub still on the
+# last release must keep replicating to an upgraded peer.
+#
+# THE GATES
+#   (SETUP)   C runs MESH_RELEASE_IMAGE and a different image from A (else
+#             the tier proves nothing about mixed versions: INFRA). Judged by
+#             image, not /health's version: main reports its last release's
+#             version until the bump.
+#   (MESH)    main hub -> release peer: an upload on A reaches C and B (same
+#             sha256, C serves the bytes); a delete on A is applied on C; new
+#             bytes re-uploaded at the same path reach C.
+#   (MESH)    release hub -> main peer: with A registered on C (key minted on
+#             A) as a push subscriber of a repository on C, an upload on C
+#             reaches A; a delete on C is applied on A; a re-upload reaches A.
+#
+# Wall clock: about 3 minutes.
+PROFILES="storage.filesystem peer.second-instance peer.mesh-third-instance"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
+PEER_C_IMAGE="${MESH_RELEASE_IMAGE:-}"

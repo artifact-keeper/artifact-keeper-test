@@ -1,0 +1,43 @@
+# DTF tier manifest: conda-fleet-3k
+#   (artifact-keeper#4188 the fleet tier of the #4172 conda scale gates;
+#    #4182 the connection budget under the fleet; #4183 keep-alive through the
+#    stock reverse proxy; #4189 runs F3 as the release-branch perf gate)
+#
+# Profile-set: filesystem / single + proxy.stock-caddy (the stock compose's
+# Caddy and Caddyfile, which the installers go through) + limits.reference-pod
+# (backend 2 CPU / 2 GiB, Postgres max_connections 100: the #4172 reference).
+#
+# THE WORKLOAD: the #4187 generator's 3,000-name channel (seed 4187); the 3k
+# lock's 3,000 packages are uploaded to a hosted repository and the 1k/2k/3k
+# locks are pinned at http://caddy/conda/<repo>. A run starts N installer
+# containers at once on the slot network, each installing one lock from a
+# cold client cache (pixi `install --frozen`, 50 concurrent downloads, or
+# classic conda from the @EXPLICIT export), nofile 65536 set explicitly.
+# Runs (FLEET_RUNS, default F3):
+#   F1 1k x 8 pixi, F2 2k x 24 pixi, F3 3k x 24 pixi with one upload and one
+#   withdrawal at T+10 s (the release gate), F6 3k x 24 classic conda,
+#   F7 3k x 24 pixi at nofile 1024 (control, reported only).
+#
+# THE ORACLE, per run (the #4172 release-gate rows; summary.json and the
+# rendered table land in results/conda-fleet-3k/conda-fleet/):
+#   * every installer exits 0 and links every package's marker
+#   * no 5xx except a counted load-shed 503 (Retry-After), no EMFILE
+#   * #4182: no pool acquire failure; sampled pool-active peak <= the pool's
+#     max and Postgres connections peak < max_connections
+#   * package GET p99 <= 500 ms from the backend's own histogram
+#   * backend VmRSS peak - idle <= 256 MiB
+#   * #4183: each installer opens <= 2 x its download concurrency TCP
+#     connections for 1,000-3,000 packages (TCP ActiveOpens of its network
+#     namespace), so keep-alive holds client -> Caddy -> backend
+#   * F3: after the run the upload is listed and the withdrawal is not
+#
+# RED on main d2d5f22a for the two FIX #4182 rows: 500s from EMFILE at the
+# container's 1,024-descriptor soft limit, and 503s no metric counted. GREEN
+# for them on artifact-keeper#6610. The other rows (installs, p99, RSS) are a
+# performance gate that stays red until #6607 lands; they turn red on any later
+# regression in package-route cost, connection budget or fleet success.
+# RATE_LIMIT_ENABLED=false: 24 installers share one source address.
+PROFILES="storage.filesystem proxy.stock-caddy limits.reference-pod"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+COVERS="4182"

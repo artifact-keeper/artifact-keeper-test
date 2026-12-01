@@ -1,0 +1,33 @@
+# DTF tier manifest: proxy-upstream-limits-opt-out  (artifact-keeper#6400)
+# Profile-set: filesystem + upstreams.mock-upstream-limits (see
+# proxy-upstream-limits), with the two opt-in settings exported below and
+# passed to the backend by the profile.
+#
+# THE GAPS (#6400)
+#   A fill whose client disconnected always ran to completion (#5220, #5509),
+#   with no opt-out; a client-attached streamed fetch had no overall deadline
+#   (the read timeout restarts on every chunk, so a trickling upstream held it
+#   open).
+#
+# THE GATES (FIX: RED on an image without #6400, GREEN with it)
+#   disconnect   PROXY_UPSTREAM_FINISH_FILL_ON_DISCONNECT=false: a client that
+#                hangs up 1 s into a trickled 2 MiB object leaves no upstream
+#                read running and the object is not read to its end (an image
+#                without it drains the object).
+#   deadline     PROXY_UPSTREAM_STREAM_DEADLINE_SECS=8: a 32-second trickled
+#                download is cut off at about 8 s and counted (without it, it
+#                runs for the client's 25-second limit).
+#   follower     a request that joined the fill of a client that then hung up
+#                is served the whole object from that one upstream fetch (GETs
+#                == 1). Holds on an image without #6400 (fills always finish);
+#                fails on #6585's first revision, where the cancelled fill made
+#                the follower fetch again (GETs == 2).
+#
+# RATE_LIMIT_ENABLED=false; UPSTREAM_ALLOW_PRIVATE_IPS=true (private subnet).
+PROFILES="storage.filesystem upstreams.mock-upstream-limits"
+ORACLE="oracle.sh"
+COVERS="6400"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
+export PROXY_UPSTREAM_FINISH_FILL_ON_DISCONNECT="false"
+export PROXY_UPSTREAM_STREAM_DEADLINE_SECS="8"

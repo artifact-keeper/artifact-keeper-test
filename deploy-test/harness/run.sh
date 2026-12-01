@@ -267,6 +267,10 @@ run_tier() {
   # sets STORAGE_KEY_SCHEME=flat in its manifest; the oracle sees the same
   # value it configured the backend with.
   [ -n "${STORAGE_KEY_SCHEME:-}" ] && export STORAGE_KEY_SCHEME
+  # Instance C's image in peer.mesh-third-instance (artifact-keeper#6120):
+  # the mixed-version mesh tier sets it from MESH_RELEASE_IMAGE; unset, C
+  # runs BACKEND_IMAGE like every other instance.
+  [ -n "${PEER_C_IMAGE:-}" ] && export PEER_C_IMAGE
   if [ -z "$PROFILES" ] || [ -z "$ORACLE" ]; then
     echo "!! manifest for '${tier}' must set PROFILES and ORACLE" >&2
     exit 4
@@ -658,7 +662,9 @@ case "$CMD" in
              mcp-sync-interrupted-pass push-sync-partition-retry db-read-retry-failover shutdown-drain \
              lifecycle-sweep-derived-state verify-skip-client-verified-oci \
              verify-skip-client-verified-oci-default go-zip-gomod-size-bound \
-             maven-virtual-metadata-strict webhook-response-body-bound; do
+             maven-virtual-metadata-strict webhook-response-body-bound \
+             lifecycle-oci-edges-retire-fanout lifecycle-oci-held-child \
+             gradle-delete-stored-metadata; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;

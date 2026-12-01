@@ -1,0 +1,51 @@
+# DTF tier manifest: lifecycle-oci-edges-retire-fanout  (artifact-keeper#6581,
+# split from #6489, the rest of #6469 / the #6333 audit)
+#
+# THE BUGS
+#   1. OCI index rows outlive a lifecycle sweep. The sweep prunes the swept
+#      manifests' `oci_tags` (CASCADE_OCI_TAGS_SQL) but not their
+#      `oci_manifests` record, `oci_manifest_refs`, `manifest_blob_refs` or
+#      `oci_manifest_subjects` edges, which a REST or /v2 delete removes
+#      (delete_oci_manifest_content_in_tx). The record is arm 2 of the storage
+#      GC's orphan predicate, so no swept manifest (a plain image included)
+#      was reclaimable until the reconcile retired the record (startup, then
+#      every 6 h), and an index's record kept its children's blob refs.
+#   2. The migration worker's re-run retires the row an earlier import left
+#      (retire_rows_at_paths: here the #4740 move of a misfiled .deb), and the
+#      Debian backfill retires a misfiled copy merged into a same-bytes row
+#      and the source's dists/ copies (remove_migration_dists). All three are
+#      bulk soft deletes that skipped the per-artifact delete's steps: no peer
+#      delete task, no ARTIFACT_DELETED audit row, no artifact.deleted event,
+#      and the search document stayed.
+#
+# THE ORACLE (oracle.sh)
+#   OCI: a docker repository gets an index of two children pushed by digest,
+#   an image with a signature pushed by digest (subject: the image), and a
+#   fresh image. Everything but the fresh image is backdated with SQL and a
+#   max_age_days policy is executed. The oracle reads the swept digests' OCI
+#   index rows (SQL) and a storage-gc dry run before and after the sweep.
+#   Migration: dtfcat-debc is migrated from the mock Artifactory, its
+#   dtfletter row is moved back to its source path (what a pre-#4740 run
+#   left), and the job is re-run. Backfill: on the same repository a live
+#   copy of dtfletter at its source path (no control document) and a
+#   migration-origin dists/ row are staged with SQL, then backfill-debian
+#   runs. Probes for each retired row: sync_tasks (a push peer subscribed
+#   with SQL), audit_log, and the mock OpenSearch request log.
+#   CONTROLs: exact sweep count; the fresh image keeps its rows and is
+#   pulled; an expired child pushed by digest and held by a fresh tagged
+#   index keeps its record, edge and blob refs, and the index pulls (the child itself 404s by digest, on main too: artifact-keeper#6588); a REST delete in the Debian repository is seen by every probe;
+#   the surviving rows get no delete steps.
+#   FIX cases are RED on main and GREEN on the fix.
+#
+# PROFILES
+#   search.mock-opensearch: OPENSEARCH_URL toward the logging mock;
+#   upstreams.mock-artifactory-catalog: the migration source (its tier's
+#   fixtures build the .debs). Filesystem storage. No webhook receiver: its
+#   overlay takes the same 172.16.<slot>.0/24 subnet as the mock source;
+#   artifact.deleted is published by the same step that writes the audit row.
+#
+# RATE_LIMIT_ENABLED=false: ~60 authenticated calls back to back.
+COVERS="6581"
+PROFILES="storage.filesystem search.mock-opensearch upstreams.mock-artifactory-catalog"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

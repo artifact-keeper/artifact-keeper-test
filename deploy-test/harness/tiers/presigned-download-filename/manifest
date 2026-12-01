@@ -1,0 +1,30 @@
+# DTF tier manifest: presigned-download-filename  (artifact-keeper#6495; 1.13.0)
+# Profile-set: storage.s3 (MinIO) + storage.s3-presigned
+# (PRESIGNED_DOWNLOADS_ENABLED, S3_REDIRECT_DOWNLOADS,
+# S3_PUBLIC_ENDPOINT=http://127.0.0.1:${S3_PORT}).
+#
+# THE BUG
+#   #6495 `GET /api/v1/repositories/<repo>/download/<path>` answered 302 to a
+#         presigned URL for the artifact's storage key, a digest. The object
+#         store answered without Content-Disposition, so a browser saved the
+#         file under the digest. Fixed: the redirect signs
+#         `response-content-disposition=attachment; filename="<name>"` into
+#         the URL and the store answers with that header.
+#
+# THE GATES
+#   (CONTROL) both images: the download answers 302 to a SigV4 URL on the
+#             public endpoint, and following it returns the exact bytes.
+#   (FIX)     following the redirect answers
+#             `Content-Disposition: attachment; filename="<last path segment>"`
+#             (nested path, so the directory is not part of the name), for
+#             two artifacts with different names; the override is in the
+#             signed query: the same URL with another file name in it is
+#             refused 403 by MinIO (an unsigned override would be honoured).
+#
+# RATE_LIMIT_ENABLED=false: RATE_LIMIT_PRESIGN_PER_MIN is not under test.
+#
+# Red: sha-63e7710 (main). Green: artifact-keeper#6535.
+COVERS="6495"
+PROFILES="storage.s3 storage.s3-presigned"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

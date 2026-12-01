@@ -1,0 +1,16 @@
+# =============================================================================
+# profiles/limits.reference-pod.yml: the backend sized like the #4172
+# reference deployment's pod (2 CPU, 2 GiB)
+# =============================================================================
+# The conda scale release gates (artifact-keeper#4172) are stated for a single
+# backend pod with 2 CPU / 2 GiB limits and Postgres max_connections = 100
+# (the postgres:16 default the base compose already runs). This overlay caps
+# the backend container the same way so a fleet tier measures latency and RSS
+# against the stated budget, not against the whole runner. LIMITS_CPUS and
+# LIMITS_MEMORY override the caps.
+# =============================================================================
+services:
+  backend:
+    cpus: ${LIMITS_CPUS:-2}
+    mem_limit: ${LIMITS_MEMORY:-2g}
+    memswap_limit: ${LIMITS_MEMORY:-2g}

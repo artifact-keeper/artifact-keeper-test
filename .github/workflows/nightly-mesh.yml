@@ -1,0 +1,279 @@
+name: Nightly Mesh
+
+# ---------------------------------------------------------------------
+# Real multi-instance mesh coverage (artifact-keeper#6120, epic #6136).
+#
+# Three real backends in one DTF slot: a hub (A) and two peers (B, C), each
+# with its own Postgres and /data volume, on one compose network
+# (deploy-test/profiles/peer.second-instance.yml + peer.mesh-third-instance.yml,
+# helpers in deploy-test/harness/lib/mesh.sh). Peers are registered on the hub
+# with API keys minted ON the peer, so the hub's sync worker really pushes and
+# deletes; its heartbeat probe, stale-peer sweep and retries run for real on a
+# short clock. Nothing is mocked.
+#
+# Outside the release gate, advisory, blocks nothing. artifact-keeper's
+# nightly-release-gate.yml calls this as lane `mesh` after every gate line
+# has finished and been reported, with main's image (sha-<short>@digest), and
+# reports each job below through scripts/ci/nightly-gate-report.js with
+# REPORT_LANE=mesh: issues keyed "<line>~mesh|<job name>", labelled
+# `nightly-lane`, never `release-gate`. Dispatch it by hand to iterate.
+#
+# Tiers (one job each; the job name IS the tier the report keys on):
+#   mesh-replication          hub uploads reach both peers (rows, bytes,
+#                             completed push rows), no echo back
+#   mesh-schedule             a mirror replication_schedule runs a whole-repo
+#                             pass on both peers and recurs; an unscheduled
+#                             mirror runs none
+#   mesh-delete-propagation   a delete on the hub reaches both peers, scoped;
+#                             a re-upload at the same path replaces it
+#   mesh-partition-heal       C cut off from the network (docker network
+#                             disconnect, C keeps its DB): B converges, C does
+#                             not, the hub demotes C; after the heal C
+#                             converges on every write and delete with no
+#                             manual sync
+#   mesh-mixed-version        C on the latest release (peer_tag, default the
+#                             newest non-prerelease artifact-keeper release):
+#                             push, delete, re-upload in both directions
+# collect-results is the lane verdict: green only when every tier ran and
+# passed (a skipped tier is not evidence).
+#
+# Why not the gate's mesh-tests job: it stands up single-purpose installs
+# without the per-node identity flags its values file documents, and several
+# scripts register peers with made-up api_keys, so pushes are refused and the
+# suites skip or fail structurally (artifact-keeper#6120, parked notes). The
+# parked helm lane on rocky (artifact-keeper-test#855) needed a namespace
+# quota on a node that also runs production and an ephemeral netadmin
+# container for the partition; on a compose network the lane runs on the
+# DTF runners (vars.DTF_RUNNER, default hosted ubuntu-24.04) and touches no
+# cluster.
+#
+# Each tier tears its slot down (run.sh `down -v`) whatever its outcome, and
+# an always() step then sweeps the slot and fails the job if anything leaked.
+# ---------------------------------------------------------------------
+on:
+  workflow_call:
+    inputs:
+      backend_tag:
+        description: Backend image tag under test (sha-<7> from main's Docker Publish)
+        required: true
+        type: string
+      backend_digest:
+        description: Optional sha256 digest pinning the backend image
+        required: false
+        type: string
+        default: ''
+      peer_tag:
+        description: 'Backend image tag for the mixed-version peer C (e.g. 1.12.4). Empty = the newest non-prerelease artifact-keeper release.'
+        required: false
+        type: string
+        default: ''
+    secrets:
+      GHCR_DOCKER_CONFIG:
+        required: false
+  workflow_dispatch:
+    inputs:
+      backend_tag:
+        description: Backend image tag under test (sha-<7> from main's Docker Publish)
+        required: true
+        type: string
+      backend_digest:
+        description: Optional sha256 digest pinning the backend image
+        required: false
+        type: string
+        default: ''
+      peer_tag:
+        description: 'Backend image tag for the mixed-version peer C (e.g. 1.12.4). Empty = the newest non-prerelease artifact-keeper release.'
+        required: false
+        type: string
+        default: ''
+      tiers:
+        description: 'Space-separated mesh tiers to run (dispatch only: a narrow validation run). Empty = every tier.'
+        required: false
+        type: string
+        default: ''
+
+# The nightly grants exactly these two; asking for more fails the call.
+permissions:
+  contents: read
+  packages: read
+
+env:
+  BACKEND_TAG: ${{ inputs.backend_tag }}
+  BACKEND_DIGEST: ${{ inputs.backend_digest }}
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tiers: ${{ steps.tiers.outputs.tiers }}
+      release_image: ${{ steps.peer.outputs.image }}
+      started_at: ${{ steps.tiers.outputs.started_at }}
+      tests_sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: artifact-keeper/artifact-keeper-test
+
+      # Every tier job checks out THIS commit, so a merge to the tests'
+      # main while the lane runs cannot give two tiers different trees.
+      - name: Pin the test tree
+        id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Validate inputs
+        env:
+          SCANNER_ADAPTER_TAG: ${{ inputs.peer_tag }}
+        # peer_tag has the shape of an image tag; the adapter-tag rule checks
+        # exactly that (no '/', plain name).
+        run: scripts/validate-gate-inputs.sh
+
+      - name: Tiers to run
+        id: tiers
+        env:
+          WANT: ${{ inputs.tiers }}
+        run: |
+          set -euo pipefail
+          all="mesh-replication mesh-schedule mesh-delete-propagation mesh-partition-heal mesh-mixed-version"
+          out=()
+          for t in ${WANT:-$all}; do
+            case " $all " in
+              *" $t "*) out+=("$t") ;;
+              *) echo "::error title=Unknown tier::'${t}' is not one of: ${all}"; exit 1 ;;
+            esac
+          done
+          echo "tiers=$(printf '%s\n' "${out[@]}" | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          echo "started_at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      # The peer is pinned by DIGEST, resolved here once: every tier job runs
+      # the same bytes, and a release marked latest before its image is
+      # pushed is skipped for the newest release that has one, instead of
+      # failing the tier as INFRA at pull time. An explicit peer_tag that
+      # does not resolve is an error (the caller asked for that image).
+      - name: Resolve the mixed-version peer image
+        id: peer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PEER_TAG: ${{ inputs.peer_tag }}
+        run: |
+          set -euo pipefail
+          repo=ghcr.io/artifact-keeper/artifact-keeper-backend
+          digest_of() { # tag -> sha256:... or nothing
+            docker buildx imagetools inspect "${repo}:$1" --format '{{json .Manifest}}' 2>/dev/null \
+              | jq -r '.digest // empty' 2>/dev/null || true
+          }
+          if [ -n "$PEER_TAG" ]; then
+            candidates=("$PEER_TAG")
+          else
+            # Newest first, non-draft and non-prerelease, as /releases/latest.
+            mapfile -t candidates < <(gh api 'repos/artifact-keeper/artifact-keeper/releases?per_page=10' \
+              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | ltrimstr("v")')
+          fi
+          tag=""; digest=""
+          for t in "${candidates[@]}"; do
+            [[ "$t" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || { echo "::warning::release tag '${t}' is not an image tag; skipped"; continue; }
+            d="$(digest_of "$t")"
+            if [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]]; then tag="$t"; digest="$d"; break; fi
+            echo "::warning title=Peer image not published::${repo}:${t} has no image yet; trying the previous release."
+            [ -z "$PEER_TAG" ] || break
+          done
+          if [ -z "$digest" ]; then
+            echo "::error title=No mixed-version peer image::none of [${candidates[*]}] resolves to an image digest in ${repo}"
+            exit 1
+          fi
+          echo "Mixed-version peer: ${repo}:${tag}@${digest}"
+          echo "image=${repo}:${tag}@${digest}" >> "$GITHUB_OUTPUT"
+
+  mesh:
+    # The job name is the tier: nightly-gate-report.js keys on it.
+    name: ${{ matrix.tier }}
+    needs: resolve
+    runs-on: ${{ vars.DTF_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: ${{ fromJSON(needs.resolve.outputs.tiers) }}
+    env:
+      TIER: ${{ matrix.tier }}
+      MESH_RELEASE_IMAGE: ${{ needs.resolve.outputs.release_image }}
+      # Slot 1 in every tier job: safe only because each job gets a runner
+      # with its own Docker daemon (a GitHub runner VM, or a DTF_RUNNER dind
+      # pod). On a runner that shares a daemon, two tiers would collide on
+      # the ak-dtf1-* names and ports.
+      DTF_SLOT_PIN: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: artifact-keeper/artifact-keeper-test
+          ref: ${{ needs.resolve.outputs.tests_sha }}
+
+      - name: Authenticate docker to ghcr
+        env:
+          GHCR_DOCKER_CONFIG: ${{ secrets.GHCR_DOCKER_CONFIG }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x deploy-test/harness/ghcr-docker-auth.sh
+          ./deploy-test/harness/ghcr-docker-auth.sh
+
+      - name: Run ${{ matrix.tier }} against the pinned image
+        run: |
+          IMG="ghcr.io/artifact-keeper/artifact-keeper-backend:${BACKEND_TAG}${BACKEND_DIGEST:+@${BACKEND_DIGEST}}"
+          chmod +x deploy-test/harness/run-tiers.sh deploy-test/harness/run.sh
+          if [ "$TIER" = mesh-mixed-version ]; then echo "Peer C: ${MESH_RELEASE_IMAGE}"; fi
+          ./deploy-test/harness/run-tiers.sh --backend-image "${IMG}" "${TIER}"
+
+      - name: Tear down the slot; fail if anything leaked
+        if: always()
+        run: |
+          ./deploy-test/harness/run.sh down --slot "${DTF_SLOT_PIN}" || true
+          left="$( { docker ps -a --format '{{.Names}}'; docker network ls --format '{{.Name}}'; docker volume ls --format '{{.Name}}'; } | grep "^ak-dtf${DTF_SLOT_PIN}[-_]" || true)"
+          if [ -n "$left" ]; then
+            echo "::error title=${TIER} leaked::left after teardown: ${left//$'\n'/ }"
+            exit 1
+          fi
+
+      - name: Upload tier results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mesh-junit-${{ matrix.tier }}
+          path: deploy-test/results/
+          if-no-files-found: ignore
+
+  collect-results:
+    needs: [resolve, mesh]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Lane verdict
+        env:
+          RESOLVE: ${{ needs.resolve.result }}
+          MESH: ${{ needs.mesh.result }}
+          TIERS: ${{ needs.resolve.outputs.tiers }}
+          PEER: ${{ needs.resolve.outputs.release_image }}
+          STARTED: ${{ needs.resolve.outputs.started_at }}
+        run: |
+          {
+            echo "## Nightly mesh: backend ${BACKEND_TAG}, mixed-version peer ${PEER:-unresolved}"
+            echo ""
+            echo "Tiers: ${TIERS:-none}"
+            echo ""
+            echo "| Job | Result |"
+            echo "|---|---|"
+            echo "| resolve | ${RESOLVE} |"
+            echo "| mesh tiers (each is its own job above) | ${MESH} |"
+            if [ -n "$STARTED" ]; then
+              now=$(date +%s)
+              echo ""
+              echo "Lane wall clock: $(( (now - STARTED) / 60 )) min $(( (now - STARTED) % 60 )) s"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          # A skipped tier is not evidence: green needs every tier to have run.
+          if [ "$RESOLVE" != success ] || [ "$MESH" != success ]; then
+            echo "::error title=Nightly mesh::a tier did not succeed (resolve=${RESOLVE} mesh=${MESH})"
+            exit 1
+          fi
+          echo "Every mesh tier green."

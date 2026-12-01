@@ -1,0 +1,37 @@
+# DTF tier manifest: mesh-schedule  (nightly mesh lane, artifact-keeper#6120)
+# Profile-set: filesystem + peer.second-instance (B) + peer.mesh-third-instance
+# (C). Not a release-gate tier: it runs in .github/workflows/nightly-mesh.yml.
+#
+# THE CONTRACT (backend services/peer_instance_service.rs, #5342)
+# A `mirror` subscription with a cron `replication_schedule` gets a whole-
+# repository pass when it has never had one, or when an occurrence has passed
+# since `last_replicated_at`; the sync worker checks on its first tick and
+# every 6 ticks (60 s). The pass queues a push for every artifact the peer has
+# none for and stamps `last_replicated_at`. Subscribing queues nothing by
+# itself, and the upload hook only covers artifacts uploaded AFTER the
+# subscription exists. (The gate's tests/mesh/test-replication-schedule.sh
+# accepts any task created after its upload, which the upload hook alone
+# produces; this is the stronger check, from the parked helm lane.)
+#
+# So, with one artifact uploaded to each repository on A BEFORE B and C
+# subscribe:
+#   R_SCHED  mirror, "* * * * *", both peers
+#   R_PLAIN  mirror, no schedule, both peers
+#
+# THE GATES
+#   (MESH)    the scheduled pass delivers R_SCHED's pre-existing artifact to
+#             B and C within 150 s (same sha256), and last_replicated_at is set
+#             on both subscriptions.
+#   (MESH)    the unscheduled subscription runs no pass: R_PLAIN's
+#             pre-existing artifact is on neither peer and its
+#             last_replicated_at stays null.
+#   (CONTROL) an upload to R_PLAIN after the subscriptions exist reaches both
+#             peers (the upload hook works for an unscheduled mirror).
+#   (MESH)    the schedule recurs: last_replicated_at on B's R_SCHED
+#             subscription advances within 150 s.
+#
+# Wall clock: about 5 minutes (two schedule passes, a minute apart).
+PROFILES="storage.filesystem peer.second-instance peer.mesh-third-instance"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"

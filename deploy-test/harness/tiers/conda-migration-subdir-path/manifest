@@ -1,0 +1,36 @@
+# DTF tier manifest: conda-migration-subdir-path  (artifact-keeper#6532; 1.13.0)
+# Profile-set: filesystem / single + upstreams.mock-artifactory-conda (the
+# migration-package-catalog tier's mock Artifactory with one `conda`
+# repository, the same overlay conda-migration-indexed-timestamp uses) +
+# client.conda (micromamba 2.0).
+#
+# THE BUG (#6532): the migration filed a conda package under the
+# `<name>/<version>/<file>` path it uses for formats without their own rule, so
+# `noarch/<file>` became `<name>/<version>/<file>`. The destination's
+# repodata.json is built from `<subdir>/<file>`, so the package sat under a
+# subdir named after itself and no index listed it. The job still reported
+# `completed`, 1 of 1.
+#
+# THE PRIMITIVES
+#   Two real conda v1 packages built by fixtures/conda/build.sh, one noarch and
+#   one linux-64, copied into the mock's `dtfcat-conda` repository at
+#   `noarch/` and `linux-64/`. One full migration into the conda_native
+#   destination the migration provisions for an Artifactory `conda` repository.
+#
+# THE GATES
+#   (FIX)     each migrated row keeps its source path `<subdir>/<file>`;
+#             noarch/repodata.json lists the noarch package (name, version,
+#             subdir) and linux-64/repodata.json the linux-64 one; the noarch
+#             CEP-16 shard index lists it and its shard carries the record; the noarch
+#             file downloads byte-exact from `/conda/<dest>/noarch/<file>`; a
+#             real `micromamba create` from the destination channel installs
+#             the noarch package. RED on main: the rows sit at
+#             `<name>/<version>/<file>`, neither index lists them, the channel
+#             path is 404 and micromamba finds nothing.
+#   (CONTROL) both images: the migration completes 2 of 2 into a conda_native
+#             repository; a second run of the same job (conflict
+#             `skip`) leaves exactly one live row per package.
+COVERS="6532"
+PROFILES="storage.filesystem upstreams.mock-artifactory-conda client.conda"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

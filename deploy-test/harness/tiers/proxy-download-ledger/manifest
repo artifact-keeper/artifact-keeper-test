@@ -30,8 +30,12 @@
 #                    row under the winning member's (repository_id, path), none
 #                    for the losing member, none for a HEAD;
 #              #4539 POST cache/invalidate on a downloaded entry -> catalog row
-#                    gone, download row kept with proxy_cache_id NULL and its
-#                    (repository_id, path); /admin/downloads?source=proxy&
+#                    gone, download row kept with its (repository_id, path)
+#                    and proxy_cache_id NULL while the 279 foreign key exists;
+#                    since migration 439 (#6504, artifact-keeper#6537, 1.13.0)
+#                    the row is left untouched: it keeps the evicted entry's
+#                    id, which matches no catalog row (the oracle picks the
+#                    branch from pg_constraint); /admin/downloads?source=proxy&
 #                    repository_id= lists it (source proxy, artifact_id null,
 #                    path) and source=hosted does not; one proxy serve moves
 #                    /admin/stats total_downloads and proxy_download_count by 1;

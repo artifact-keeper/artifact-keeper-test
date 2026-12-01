@@ -1,0 +1,24 @@
+# DTF tier manifest: conan-search-reference  (artifact-keeper#6501; 1.13.0)
+# Profile-set: filesystem + client.conan (python:3.12-slim; the oracle installs
+# Conan 2 with pip and drives the real client against http://backend:8080).
+#
+# THE BUG (#6501): hosted Conan search compared the pattern with the bare
+# recipe name only (`a.name LIKE $2`). `conan list "pkg/*"` sends
+# `q=pkg/*`, which became `pkg/%` and never matched the name `pkg`;
+# `conan list pkg/1.0` found nothing either, while `conan list "pkg*"` did.
+# A Remote and conan_server match the reference `name/version@user/channel`.
+#
+# THE GATES
+#   (FIX)     after a real `conan upload` of dtfsr/1.0 to a Local repository:
+#             `conan list "dtfsr/*"` and `conan list dtfsr/1.0` against the
+#             Local find dtfsr/1.0, and so do both against a Virtual whose
+#             only member is the Local; GET v2/conans/search?q=dtfsr/1.0@_/_
+#             on the Local answers that reference. RED on main: 0 recipes /
+#             "not found" on every one.
+#   (CONTROL) both images: `conan list "dtfsr*"` finds it on the Local;
+#             `conan list "other/*"` finds nothing on the Local or the Virtual;
+#             `conan list "dtfsr/2.*"` does not list dtfsr/1.0.
+PROFILES="storage.filesystem client.conan"
+ORACLE="oracle.sh"
+COVERS="6501"
+RATE_LIMIT_ENABLED="false"

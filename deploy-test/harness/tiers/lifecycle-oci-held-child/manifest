@@ -1,0 +1,41 @@
+# DTF tier manifest: lifecycle-oci-held-child  (artifact-keeper#6588, found
+# by the held-child control of lifecycle-oci-edges-retire-fanout, #6581)
+#
+# THE BUG
+#   A lifecycle policy judged each OCI manifest row on its own. The
+#   per-platform children of a multi-arch image are pushed by digest before
+#   their index, so they are older than it: a max_age_days (or
+#   no_downloads_days) sweep trashed a child whose fresh, tagged index still
+#   listed it. The hosted read then treats the child as deleted under the
+#   image (#4525): GET /v2/<repo>/app/manifests/<child digest> answers 404,
+#   so pulling that platform fails, while the index itself still answers 200.
+#
+# THE ORACLE (oracle.sh)
+#   Docker repository A (max_age_days 30): index app:live (fresh) of two
+#   children pushed by digest; a nested image, app:top (fresh) -> index mid
+#   (by digest) -> leaf (by digest); an orphan image pushed by digest; an
+#   index app:gone with its own child, both aged. Everything but app:live and
+#   app:top is backdated with SQL. Repository B (no_downloads_days 30): index
+#   app:live of one child pushed by digest, the child backdated.
+#   FIX cases: the dry run and the run remove exactly the orphan, the aged
+#   index and its child; every
+#   held child (and the nested middle index and leaf) still answers 200 by
+#   digest after the sweep; the no_downloads_days sweep spares its held child.
+#   CONTROLs: fixture pushed and all digests pull before the sweep; the fresh
+#   indexes pull; the orphan and the aged index are trashed (404); the child
+#   of the aged index goes with it in the same run, and a second run removes
+#   nothing.
+#   REPAIR CONTROL: the query docs/operations/oci-manifests-reconcile.md gives
+#   for children trashed before the fix runs (scoped to repository B); on
+#   main it restores the trashed child, on the fix there is nothing to
+#   restore, and either way the child then pulls by digest.
+#   FIX cases are RED on main and GREEN on the fix.
+#
+# PROFILES
+#   Filesystem storage only.
+#
+# RATE_LIMIT_ENABLED=false: ~70 authenticated calls back to back.
+COVERS="6588"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
