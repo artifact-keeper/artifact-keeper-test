@@ -4401,6 +4401,18 @@ jobs:
           # only, so required.
           - group: scan-1.13.0-grypeless-api
             tiers: scan-worker-api-without-grype
+          # 1.14.0 (artifact-keeper#5152, #5782): the package-exception queue.
+          # The scan, curation and age refusals carry the request link; a
+          # non-admin security reviewer grants a refused jar on the digest
+          # they saw and it is served; a co-requester cannot grant it; the
+          # sibling classifier jar, republished bytes and a later vulnerable
+          # verdict on an unscannable grant are refused again
+          # (package-exceptions; filesystem + upstreams.mock-scan-formats,
+          # the bundled Grype; a few minutes). Red on main before #5782, NOT
+          # ON THIS LINE on a 1.13.x candidate. Local containers only, so
+          # required.
+          - group: features-1.14.0-exceptions
+            tiers: package-exceptions
     env:
       DTF_LEG_SELECTED: ${{ inputs.only_jobs == '' || contains(format(' {0} ', inputs.only_jobs), ' dtf-gate ') || contains(format(' {0} ', inputs.only_jobs), format(' dtf-gate/{0} ', matrix.group)) }}
       BACKEND_TAG: ${{ inputs.backend_tag }}
