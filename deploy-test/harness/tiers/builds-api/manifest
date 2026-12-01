@@ -1,0 +1,25 @@
+# DTF tier manifest: builds-api
+#   (artifact-keeper#6096 / PR #6119, web#618)
+# Profile-set: filesystem. Every case is a REST call on /api/v1/builds plus a
+# DB read, storage is irrelevant.
+#
+# FIX artifact-keeper#6096 (build records can be deleted, 1.14.0):
+#   DELETE /api/v1/builds/{id} and POST /api/v1/builds/delete. The creator
+#   deletes (204, then 404 on GET and on a second DELETE, the attached artifact
+#   list goes with it), another user and the creator's write:artifacts token
+#   get 403 and the row stays, a bulk call answers {deleted, failed} per id
+#   (own deleted, foreign `forbidden`, unknown `not_found`, a duplicate counted
+#   once), 0 ids and 101 distinct ids are 400, each deletion writes a
+#   BUILD_DELETED audit row (`bulk` false/true). A repository-scoped admin
+#   token deletes, updates and attaches to its own builds only, a foreign
+#   build answers 403 on all three (the update and attach half is RED on main:
+#   it rewrote the foreign build). RED on main: neither route exists (405) and
+#   the scoped admin token rewrites a foreign build (200).
+# CONTROL: an unrestricted admin token bulk-deletes a foreign build, 150
+#   copies of one id count as one id (documented, accepted).
+#
+# RATE_LIMIT_ENABLED=false: three logins and ~40 back-to-back calls.
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+COVERS="6096"
+RATE_LIMIT_ENABLED="false"

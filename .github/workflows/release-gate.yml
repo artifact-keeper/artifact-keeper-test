@@ -4665,6 +4665,12 @@ jobs:
           # makes the fleet succeed and three gate runs are green, then dtf-gate.
           - group: conda-fleet-1.13.0
             tiers: conda-fleet-3k
+          # 1.14.0 builds API for web#618 (artifact-keeper#6096): delete,
+          # single and bulk, owner and admin rules, BUILD_DELETED audit rows.
+          # Filesystem only, under a minute. Advisory until the backend PR
+          # merges, then dtf-gate.
+          - group: builds-api-1.14.0-pending
+            tiers: builds-api
     env:
       BACKEND_TAG: ${{ inputs.backend_tag }}
       BACKEND_DIGEST: ${{ inputs.backend_digest }}
