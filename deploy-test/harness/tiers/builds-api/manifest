@@ -1,5 +1,5 @@
 # DTF tier manifest: builds-api
-#   (artifact-keeper#6096 / PR #6119, web#618)
+#   (artifact-keeper#6096 / PR #6119, #6097 / PR #6123, web#618)
 # Profile-set: filesystem. Every case is a REST call on /api/v1/builds plus a
 # DB read, storage is irrelevant.
 #
@@ -15,11 +15,20 @@
 #   build answers 403 on all three (the update and attach half is RED on main:
 #   it rewrote the foreign build). RED on main: neither route exists (405) and
 #   the scoped admin token rewrites a foreign build (200).
+# FIX artifact-keeper#6097 (list filters, 1.14.0): GET /api/v1/builds takes
+#   name, branch, agent, created_after (inclusive) and created_before
+#   (exclusive). Each alone and combined, the total counts the filtered rows,
+#   a build at the cutoff is in created_after and not in created_before, a
+#   `%2B02:00` offset names the same instant, an unparsable time (or a bare
+#   `+`) is 400, and branch matches only the caller's builds unless it is an
+#   unrestricted admin (a repository-scoped admin token matches its own only).
+#   RED on main: the filters are ignored (every build listed, 200 on a bad
+#   time).
 # CONTROL: an unrestricted admin token bulk-deletes a foreign build, 150
 #   copies of one id count as one id (documented, accepted).
 #
 # RATE_LIMIT_ENABLED=false: three logins and ~40 back-to-back calls.
 PROFILES="storage.filesystem"
 ORACLE="oracle.sh"
-COVERS="6096"
+COVERS="6096 6097"
 RATE_LIMIT_ENABLED="false"

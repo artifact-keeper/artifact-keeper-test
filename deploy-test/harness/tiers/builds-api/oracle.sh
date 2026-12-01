@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # tiers/builds-api/oracle.sh - the /api/v1/builds routes added for web#618:
-#   delete (artifact-keeper#6096)
+#   delete (artifact-keeper#6096), list filters (#6097)
 # =============================================================================
 # run.sh has stood up `storage.filesystem` with RATE_LIMIT_ENABLED=false and
 # exported BASE_URL, DB_CONTAINER, ADMIN_USER, ADMIN_PASS, RUN_ID, DTF_SLOT,
@@ -198,6 +198,84 @@ d2="$(jbc '.deleted')"
 if [ "$c1" = "200" ] && [ "$d1" = "$(jq -nc --arg b "$B3" '[$b]')" ] && [ "$c2" = "200" ] \
    && [ "$d2" = "$(jq -nc --arg x "$BX" '[$x]')" ] && [ "$(exists "$B3")" = "0" ] && [ "$(exists "$BX")" = "0" ]; then pass
 else fail "dedup: HTTP ${c1} deleted ${d1}; admin bulk: HTTP ${c2} deleted ${d2}; rows B3=$(exists "$B3") BX=$(exists "$BX")" "$(body)"; fi
+
+# =============================================================================
+# FIX artifact-keeper#6097 - list filters: name, branch, agent, time range
+# =============================================================================
+F="${PRE}-f"
+FA="${F}-app"
+FL="${F}-app-lib"
+# number creator name branch agent created_at
+for row in "1 O ${FA} main ra 2020-01-01T00:00:00Z" "2 O ${FA} feat/x rb 2020-01-01T12:00:00Z" \
+           "3 O ${FA} main rb 2020-01-02T00:00:00Z" "4 O ${FL} main ra 2020-01-03T00:00:00Z" \
+           "5 X ${FA} main rb 2020-01-03T00:00:00Z"; do
+  # shellcheck disable=SC2086 # split the row into its fields
+  set -- $row
+  tok="$OT"; [ "$2" = "X" ] && tok="$XT"
+  c="$(req POST /api/v1/builds "$tok" "$(jq -nc --arg n "$3" --argjson b "$1" --arg br "$4" --arg ag "$5" \
+    '{name:$n,build_number:$b,vcs_branch:$br,agent:$ag}')")"
+  setup_ok "create filter build ${3} #${1}" "$c"
+  bid="$(jb '.id // empty')"
+  [ "${#bid}" = "36" ] || { begin_test "setup: filter build id"; infra_fail "no id for #${1}" "$(body)"; end_suite; }
+  db "UPDATE builds SET created_at = '${6}' WHERE id = '${bid}';" >/dev/null
+done
+set --
+
+# numbers TOKEN QUERY -> "n,n,..|total|HTTP" for the builds under ${F}, by number
+numbers() {
+  local c
+  c="$(req GET "/api/v1/builds?search=${F}&sort_by=build_number&sort_order=asc&per_page=100&${2}" "$1")"
+  echo "$(jq -r '[.items[].number] | map(tostring) | join(",")' "$WORK/body" 2>/dev/null)|$(jb '.pagination.total // empty')|${c}"
+}
+# expect_numbers WHAT TOKEN QUERY WANT -> pass when the page is WANT and the
+# total counts the same rows
+expect_numbers() {
+  local got want_total
+  got="$(numbers "$2" "$3")"
+  if [ -z "$4" ]; then want_total=0; else want_total="$(echo "$4" | tr ',' '\n' | wc -l | tr -d ' ')"; fi
+  if [ "$got" = "${4}|${want_total}|200" ]; then return 0; fi
+  echo "${1}: got '${got}' (numbers|total|HTTP), want '${4}|${want_total}|200'"
+  return 1
+}
+
+begin_test "FIX #6097: each filter alone narrows the list and the total counts the same rows"
+bad=""
+m="$(expect_numbers "no filter" "$OT" "" "1,2,3,4,5")" || bad="${bad} ${m}"
+m="$(expect_numbers "name" "$OT" "name=${FA}" "1,2,3,5")" || bad="${bad} ${m}"
+m="$(expect_numbers "agent" "$OT" "agent=rb" "2,3,5")" || bad="${bad} ${m}"
+m="$(expect_numbers "branch (own builds)" "$OT" "branch=main" "1,3,4")" || bad="${bad} ${m}"
+m="$(expect_numbers "branch with a slash" "$OT" "branch=feat%2Fx" "2")" || bad="${bad} ${m}"
+m="$(expect_numbers "unknown name" "$OT" "name=${F}-nope" "")" || bad="${bad} ${m}"
+if [ -z "$bad" ]; then pass; else fail "filters:${bad}"; fi
+
+begin_test "FIX #6097: filters combine, and the total is the combined count"
+bad=""
+m="$(expect_numbers "name+branch+after" "$OT" "name=${FA}&branch=main&created_after=2020-01-01T12:00:00Z" "3")" || bad="${bad} ${m}"
+m="$(expect_numbers "name+agent" "$AT" "name=${FA}&agent=rb" "2,3,5")" || bad="${bad} ${m}"
+m="$(expect_numbers "after+before" "$OT" "created_after=2020-01-01T12:00:00Z&created_before=2020-01-03T00:00:00Z" "2,3")" || bad="${bad} ${m}"
+if [ -z "$bad" ]; then pass; else fail "combined:${bad}"; fi
+
+begin_test "FIX #6097: created_after is inclusive and created_before exclusive at the same instant, a %2B offset names it"
+bad=""
+m="$(expect_numbers "after cutoff" "$OT" "created_after=2020-01-01T12:00:00Z" "2,3,4,5")" || bad="${bad} ${m}"
+m="$(expect_numbers "before cutoff" "$OT" "created_before=2020-01-01T12:00:00Z" "1")" || bad="${bad} ${m}"
+m="$(expect_numbers "before cutoff+1s, +02:00" "$OT" "created_before=2020-01-01T14:00:01%2B02:00" "1,2")" || bad="${bad} ${m}"
+if [ -z "$bad" ]; then pass; else fail "time split:${bad}"; fi
+
+begin_test "FIX #6097: an unparsable created_after or created_before is a 400"
+c1="$(req GET "/api/v1/builds?search=${F}&created_after=not-a-date" "$OT")"
+c2="$(req GET "/api/v1/builds?search=${F}&created_before=2020-13-45" "$OT")"
+c3="$(req GET "/api/v1/builds?search=${F}&created_after=2020-01-01T14:00:00+02:00" "$OT")"
+if [ "$c1" = "400" ] && [ "$c2" = "400" ] && [ "$c3" = "400" ]; then pass
+else fail "bad dates: not-a-date ${c1}, 2020-13-45 ${c2}, unencoded + ${c3} (want 400 each)" "$(body)"; fi
+
+begin_test "FIX #6097: branch matches only the caller's own builds unless it is an unrestricted admin"
+bad=""
+m="$(expect_numbers "other user" "$XT" "branch=main" "5")" || bad="${bad} ${m}"
+m="$(expect_numbers "other user, owner's branch" "$XT" "branch=feat%2Fx" "")" || bad="${bad} ${m}"
+m="$(expect_numbers "admin" "$AT" "branch=main" "1,3,4,5")" || bad="${bad} ${m}"
+m="$(expect_numbers "repository-scoped admin token" "$ATS" "branch=main" "")" || bad="${bad} ${m}"
+if [ -z "$bad" ]; then pass; else fail "branch gate:${bad}"; fi
 
 db "DELETE FROM builds WHERE name LIKE '${PRE}-%';" >/dev/null
 end_suite
