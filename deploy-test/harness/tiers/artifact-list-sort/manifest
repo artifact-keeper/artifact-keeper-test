@@ -1,0 +1,31 @@
+# DTF tier manifest: artifact-list-sort  (artifact-keeper#6352, the backend
+# half of #5040)
+#
+# THE BUG
+#   The artifact list of a repository could only be ordered by path on the
+#   server. The web UI sorted the Size and Created columns inside the page it
+#   held, so "largest first" showed the largest of 20 rows, not of the
+#   repository.
+#
+# THE ORACLE (oracle.sh)
+#   A generic repository gets seven artifacts with known sizes (two tie) and
+#   created_at values set with SQL (three tie on one microsecond, across a
+#   page boundary at per_page=2). Each order is walked page by page through
+#   `next_cursor` and compared with the same order computed in SQL.
+#   FIX cases: size desc (largest first) and asc, created_at desc (newest
+#   first) and asc walk every row once in the SQL order; the 400 cases (an
+#   unknown sort_by or sort_order, a Remote repository, a Virtual with two
+#   members, a cursor replayed under another order or under the default
+#   order, a forged created_at cursor with year 0); a non-admin reader of a
+#   public Virtual whose second member is private gets the visible member
+#   sorted, not a 400 that reveals the hidden member.
+#   GUARD cases: the default order and `sort_by=path` walk the same rows in
+#   the same path order, the two-member Virtual still lists its union by path.
+#   FIX cases are RED on main (sort_by is ignored there) and GREEN on the fix.
+#
+# PROFILES
+#   Filesystem storage only.
+COVERS="6352"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

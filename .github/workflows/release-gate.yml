@@ -4645,6 +4645,13 @@ jobs:
           # dtf-gate's fixes-1.13.0-robustness.
           - group: lifecycle-1.13.0-lc3-pending
             tiers: lifecycle-oci-held-child gradle-delete-stored-metadata
+          # 1.14.0 (artifact-keeper#6352, PR #5832): the flat artifact list
+          # sorts by size or created_at before paging, each order walks every
+          # row once through next_cursor, and the listings that cannot sort
+          # answer 400 (artifact-list-sort). Filesystem only, under a minute.
+          # Advisory until the backend PR merges, then it moves to dtf-gate.
+          - group: artifact-sort-1.14.0-pending
+            tiers: artifact-list-sort
           # 1.13.0 conda at large-environment scale (artifact-keeper#4172).
           # conda-package-http (#4183): keep-alive and HTTP/2 through Caddy,
           # Content-Length, and Range/Accept-Ranges on the package route (the

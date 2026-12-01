@@ -664,7 +664,7 @@ case "$CMD" in
              verify-skip-client-verified-oci-default go-zip-gomod-size-bound \
              maven-virtual-metadata-strict webhook-response-body-bound \
              lifecycle-oci-edges-retire-fanout lifecycle-oci-held-child \
-             gradle-delete-stored-metadata; do
+             gradle-delete-stored-metadata artifact-list-sort; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;
