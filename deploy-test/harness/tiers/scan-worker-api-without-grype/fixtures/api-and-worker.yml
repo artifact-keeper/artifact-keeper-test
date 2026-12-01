@@ -1,0 +1,50 @@
+# Tier-local compose override for scan-worker-api-without-grype
+# (artifact-keeper#5971). Layered on compose.base.yml, storage.filesystem and
+# upstreams.mock-scan-formats when the oracle recreates the backend.
+#
+# `backend` is the API pod: the scan queue on, it drains nothing.
+# `scan-worker` is a second backend on the scanner image (DTF_SCANNER_IMAGE)
+# that drains the queue: same Postgres, same /data volume, and backend's
+# network namespace (as topology.two-replica's backend-b), listening on 8081.
+services:
+  backend:
+    environment:
+      SCAN_QUEUE_ENABLED: "true"
+      SCAN_WORKER_ENABLED: "false"
+    logging:
+      driver: json-file
+
+  scan-worker:
+    image: ${DTF_SCANNER_IMAGE:?set DTF_SCANNER_IMAGE}
+    container_name: ak-dtf${DTF_SLOT}-scan-worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    network_mode: "service:backend"
+    environment:
+      DATABASE_URL: postgresql://registry:registry@postgres:5432/artifact_registry
+      STORAGE_PATH: /data/storage
+      BACKUP_PATH: /data/backups
+      PLUGINS_DIR: /data/plugins
+      JWT_SECRET: ${JWT_SECRET:-dtf-nonprod-cobalt-harbor-lantern-7f3a9c2e5b81}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-TestRunner!2026secure}
+      RUST_LOG: ${RUST_LOG:-info}
+      BIND_ADDRESS: 0.0.0.0:8081
+      GRPC_PORT: "9091"
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-filesystem}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      UPSTREAM_ALLOW_PRIVATE_IPS: ${UPSTREAM_ALLOW_PRIVATE_IPS:-false}
+      SCAN_QUEUE_ENABLED: "true"
+      SCAN_WORKER_ENABLED: "true"
+    volumes:
+      - dtf_data:/data
+    logging:
+      driver: json-file
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      interval: 5s
+      timeout: 10s
+      start_period: 40s
+      retries: 24

@@ -4337,6 +4337,18 @@ jobs:
           # candidate. Local containers only, so required.
           - group: security-1.13.0-archive-bounds
             tiers: go-zip-gomod-size-bound
+          # 1.13.0 (artifact-keeper#5971, PR #6060 with the image split of
+          # #6061): an API pod that cannot run grype plus a scan worker on the
+          # `-scanner` image (the candidate tag with `-scanner`, else the
+          # candidate itself with grype masked on the API pod). An upload, a
+          # repository rescan and fail_open proxy pulls are graded on the
+          # worker, and a fail_closed pull reuses the worker's fresh clean
+          # verdict (scan-worker-api-without-grype; filesystem,
+          # upstreams.mock-scan-formats, under 2 min). Red on main before the
+          # fix, NOT ON THIS LINE on a 1.12.x candidate. Local containers
+          # only, so required.
+          - group: scan-1.13.0-grypeless-api
+            tiers: scan-worker-api-without-grype
     env:
       DTF_LEG_SELECTED: ${{ inputs.only_jobs == '' || contains(format(' {0} ', inputs.only_jobs), ' dtf-gate ') || contains(format(' {0} ', inputs.only_jobs), format(' dtf-gate/{0} ', matrix.group)) }}
       BACKEND_TAG: ${{ inputs.backend_tag }}

@@ -1,0 +1,9 @@
+# Only for an API image that still ships grype (built before the image split,
+# artifact-keeper#6061): a file that is not executable stands where grype is,
+# so the API pod cannot run it, as on the image without grype.
+services:
+  backend:
+    volumes:
+      - "${DTF_DIR}/harness/tiers/scan-worker-api-without-grype/fixtures/grype-not-executable:/usr/local/bin/grype:ro"
+    security_opt:
+      - label=disable
