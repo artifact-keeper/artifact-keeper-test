@@ -1,5 +1,6 @@
 # DTF tier manifest: builds-api
-#   (artifact-keeper#6096 / PR #6119, #6097 / PR #6123, web#618)
+#   (artifact-keeper#6096 / PR #6119, #6097 / PR #6123, #6098 / PR #6130,
+#   web#618)
 # Profile-set: filesystem. Every case is a REST call on /api/v1/builds plus a
 # DB read, storage is irrelevant.
 #
@@ -24,11 +25,21 @@
 #   unrestricted admin (a repository-scoped admin token matches its own only).
 #   RED on main: the filters are ignored (every build listed, 200 on a bad
 #   time).
+# FIX artifact-keeper#6098 (build artifact links, 1.14.0): an attach entry
+#   with only artifact_id, or repository_key + path, links the stored artifact
+#   and takes its path (`<key>/<path>`), checksum and size; a missing or
+#   unreadable artifact is the same 404 and one bad link stores nothing of the
+#   request; an entry mixing a link with path/checksum/size, or id with
+#   repository_key, is 400. GET /builds/diff compares by module and path
+#   (added/removed/modified), is empty for a build against itself, 404 for a
+#   missing build, 400 for a malformed id, and over 1000 entries compares the
+#   first 1000 in attach order with truncated=true. RED on main: link-only
+#   entries are 422 and the diff is always 200 with empty lists.
 # CONTROL: an unrestricted admin token bulk-deletes a foreign build, 150
 #   copies of one id count as one id (documented, accepted).
 #
 # RATE_LIMIT_ENABLED=false: three logins and ~40 back-to-back calls.
 PROFILES="storage.filesystem"
 ORACLE="oracle.sh"
-COVERS="6096 6097"
+COVERS="6096 6097 6098"
 RATE_LIMIT_ENABLED="false"
