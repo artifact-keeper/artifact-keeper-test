@@ -28,12 +28,18 @@
 #         and get their own row, the grant stays on the old digest.
 #   (FIX) a grant made for an unscannable 423 does not serve the same bytes
 #         once Grype grades them vulnerable: 403, the row back to pending.
+#   (FIX #5774, PR #5783) the reviewer role is granted through
+#         /api/v1/admin/security-reviewers: a user grant and a group grant show
+#         in /auth/me and let the grantee approve; a plain user and a
+#         repository-scoped admin token get 403, a service account 400; a
+#         backup then a restore keeps both grants; DELETE revokes on the next
+#         request.
 #   (CONTROL) without a grant the jars are refused; the clean pull of another
 #         coordinate is untouched.
 #
-# Red: main before #5782 (no /api/v1/exceptions, no link on any refusal).
-# Green: an image of #5782.
-COVERS="5152"
+# Red: main before #5782 (no /api/v1/exceptions, no link on any refusal), and
+# #5782 alone for the #5774 cases (no grant API). Green: an image of #5783.
+COVERS="5152 5774"
 PROFILES="storage.filesystem upstreams.mock-scan-formats"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
