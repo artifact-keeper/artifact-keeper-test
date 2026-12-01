@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
 # tiers/builds-api/oracle.sh - the /api/v1/builds routes added for web#618:
-#   delete (artifact-keeper#6096), list filters (#6097)
+#   delete (artifact-keeper#6096), list filters (#6097), artifact links and
+#   the diff (#6098)
 # =============================================================================
 # run.sh has stood up `storage.filesystem` with RATE_LIMIT_ENABLED=false and
 # exported BASE_URL, DB_CONTAINER, ADMIN_USER, ADMIN_PASS, RUN_ID, DTF_SLOT,
@@ -277,5 +278,116 @@ m="$(expect_numbers "admin" "$AT" "branch=main" "1,3,4,5")" || bad="${bad} ${m}"
 m="$(expect_numbers "repository-scoped admin token" "$ATS" "branch=main" "")" || bad="${bad} ${m}"
 if [ -z "$bad" ]; then pass; else fail "branch gate:${bad}"; fi
 
+# =============================================================================
+# FIX artifact-keeper#6098 - link build artifacts to stored artifacts, diff
+# =============================================================================
+Q="${PRE}-priv"
+c="$(req POST /api/v1/repositories "$AT" "$(jq -nc --arg k "$Q" '{key:$k,name:$k,format:"generic",repo_type:"local",is_public:false}')")"
+setup_ok "create private repo ${Q}" "$c"
+upload() { # KEY PATH CONTENT
+  : > "$WORK/body"
+  curl -s "${CURL_TIMEOUT_ARGS[@]}" -X PUT -o "$WORK/body" -w '%{http_code}' \
+    -H "Authorization: Bearer ${AT}" -H 'Content-Type: application/octet-stream' \
+    --data-binary "$3" "${BASE_URL}/api/v1/repositories/${1}/artifacts/${2}" 2>/dev/null || echo 000
+}
+c="$(upload "$P" "libs/app-1.0.jar" "bapi-app-${SUF}")"; setup_ok "upload to ${P}" "$c"
+c="$(upload "$Q" "libs/secret-1.0.jar" "bapi-secret-${SUF}")"; setup_ok "upload to ${Q}" "$c"
+ART="$(db "SELECT a.id FROM artifacts a JOIN repositories r ON r.id=a.repository_id WHERE r.key='${P}' AND a.path='libs/app-1.0.jar' AND NOT a.is_deleted;")"
+ART_SHA="$(db "SELECT a.checksum_sha256 FROM artifacts a WHERE a.id='${ART}';")"
+HIDDEN="$(db "SELECT a.id FROM artifacts a JOIN repositories r ON r.id=a.repository_id WHERE r.key='${Q}' AND a.path='libs/secret-1.0.jar' AND NOT a.is_deleted;")"
+if [ "${#ART}" != "36" ] || [ "${#HIDDEN}" != "36" ] || [ "${#ART_SHA}" != "64" ]; then
+  begin_test "setup: stored artifacts"; infra_fail "artifact ids P='${ART}' Q='${HIDDEN}' sha='${ART_SHA}'"; end_suite
+fi
+LB="$(mkbuild "$OT" "${PRE}-l" 1)"
+[ "${#LB}" = "36" ] || { begin_test "setup: link build"; infra_fail "no build id"; end_suite; }
+attach() { req POST "/api/v1/builds/${LB}/artifacts" "$OT" "{\"artifacts\":${1}}"; }
+
+begin_test "FIX #6098: an entry with only artifact_id, or repository_key and path, links the stored artifact (path, checksum and size from it)"
+c1="$(attach "$(jq -nc --arg a "$ART" '[{module_name:"app",artifact_id:$a}]')")"
+p1="$(jb '.artifacts[0].path // empty')"; s1="$(jb '.artifacts[0].checksum_sha256 // empty')"; i1="$(jb '.artifacts[0].artifact_id // empty')"
+c2="$(attach "$(jq -nc --arg k "$P" '[{module_name:"app",repository_key:$k,path:"/libs/app-1.0.jar",name:"by-path.jar"}]')")"
+i2="$(jb '.artifacts[0].artifact_id // empty')"; k2="$(jb '.artifacts[0].repository_key // empty')"
+if [ "$c1" = "200" ] && [ "$p1" = "${P}/libs/app-1.0.jar" ] && [ "$s1" = "$ART_SHA" ] && [ "$i1" = "$ART" ] \
+   && [ "$c2" = "200" ] && [ "$i2" = "$ART" ] && [ "$k2" = "$P" ]; then pass
+else fail "link by id: HTTP ${c1} path=${p1} sha=${s1:0:12} id=${i1}; by key+path: HTTP ${c2} id=${i2} key=${k2}" "$(body)"; fi
+
+rows_lb() { db "SELECT count(*) FROM build_artifacts WHERE build_id='${LB}';"; }
+BEFORE="$(rows_lb)"
+
+begin_test "FIX #6098: a missing or unreadable artifact is the same 404, and one bad link stores none of the request"
+c1="$(attach "$(jq -nc --arg a "$HIDDEN" '[{artifact_id:$a}]')")"; b1="$(cat "$WORK/body")"
+c2="$(attach "$(jq -nc --arg a "$UNKNOWN" '[{artifact_id:$a}]')")"; b2="$(cat "$WORK/body")"
+c3="$(attach "$(jq -nc --arg a "$ART" --arg h "$HIDDEN" '[{artifact_id:$a},{name:"ok.txt",path:"dist/ok.txt",checksum_sha256:("f"*64),size_bytes:3},{artifact_id:$h}]')")"
+if [ "$c1" = "404" ] && [ "$c2" = "404" ] && [ "$b1" = "$b2" ] && [ "$c3" = "404" ] && [ "$(rows_lb)" = "$BEFORE" ]; then pass
+else fail "hidden ${c1}, unknown ${c2} (want 404, same body: $([ "$b1" = "$b2" ] && echo yes || echo no)), mixed batch ${c3} (want 404), rows ${BEFORE} -> $(rows_lb)" "$(body)"; fi
+
+begin_test "FIX #6098: an entry mixing a link with free-form fields, or naming the artifact twice, is a 400"
+bad=""
+for e in "$(jq -nc --arg a "$ART" '[{artifact_id:$a,path:"libs/other.jar"}]')" \
+         "$(jq -nc --arg a "$ART" '[{artifact_id:$a,checksum_sha256:("e"*64)}]')" \
+         "$(jq -nc --arg a "$ART" --arg k "$P" '[{artifact_id:$a,repository_key:$k,path:"libs/app-1.0.jar"}]')" \
+         "$(jq -nc --arg k "$P" '[{repository_key:$k,path:"libs/app-1.0.jar",size_bytes:7}]')" \
+         '[{"name":"half.jar"}]'; do
+  c="$(attach "$e")"
+  [ "$c" = "400" ] || bad="${bad} ${e}->${c}"
+done
+if [ -z "$bad" ] && [ "$(rows_lb)" = "$BEFORE" ]; then pass
+else fail "want 400 and no row for each:${bad}, rows ${BEFORE} -> $(rows_lb)"; fi
+
+# Two builds with free-form entries: x removed, y modified, z added, and the
+# same path in two modules on the old side
+D1="$(mkbuild "$OT" "${PRE}-d" 1)"
+D2="$(mkbuild "$OT" "${PRE}-d" 2)"
+c="$(req POST "/api/v1/builds/${D1}/artifacts" "$OT" "$(jq -nc '{artifacts:[
+  {module_name:"app",name:"x.jar",path:"dist/x.jar",checksum_sha256:("1"*64),size_bytes:1},
+  {module_name:"app",name:"y.jar",path:"dist/y.jar",checksum_sha256:("2"*64),size_bytes:1},
+  {module_name:"app",name:"m.jar",path:"dist/m.jar",checksum_sha256:("5"*64),size_bytes:1},
+  {module_name:"lib",name:"m.jar",path:"dist/m.jar",checksum_sha256:("5"*64),size_bytes:1}]}')")"
+setup_ok "attach to diff build 1" "$c"
+c="$(req POST "/api/v1/builds/${D2}/artifacts" "$OT" "$(jq -nc '{artifacts:[
+  {module_name:"app",name:"y.jar",path:"dist/y.jar",checksum_sha256:("3"*64),size_bytes:1},
+  {module_name:"app",name:"z.jar",path:"dist/z.jar",checksum_sha256:("4"*64),size_bytes:1},
+  {module_name:"app",name:"m.jar",path:"dist/m.jar",checksum_sha256:("5"*64),size_bytes:1}]}')")"
+setup_ok "attach to diff build 2" "$c"
+
+begin_test "FIX #6098: /builds/diff compares the two builds by module and path (was always 200 with empty lists)"
+c="$(req GET "/api/v1/builds/diff?build_a=${D1}&build_b=${D2}" "$OT")"
+added="$(jbc '[.added[] | [.module_name, .path]]')"
+removed="$(jbc '[.removed[] | [.module_name, .path]]')"
+modified="$(jbc '[.modified[] | [.module_name, .path, .old_checksum[0:1], .new_checksum[0:1]]]')"
+trunc="$(jb '.truncated')"
+if [ "$c" = "200" ] && [ "$added" = '[["app","dist/z.jar"]]' ] \
+   && [ "$removed" = '[["app","dist/x.jar"],["lib","dist/m.jar"]]' ] \
+   && [ "$modified" = '[["app","dist/y.jar","2","3"]]' ] && [ "$trunc" = "false" ]; then pass
+else fail "diff: HTTP ${c}, added ${added}, removed ${removed}, modified ${modified}, truncated ${trunc}" "$(body)"; fi
+
+begin_test "FIX #6098: a build against itself is an empty diff, a missing build is 404, a malformed id 400"
+c1="$(req GET "/api/v1/builds/diff?build_a=${D1}&build_b=${D1}" "$OT")"
+self="$(jbc '[.added, .removed, .modified] | map(length)')"
+c2="$(req GET "/api/v1/builds/diff?build_a=${D1}&build_b=${UNKNOWN}" "$OT")"
+c3="$(req GET "/api/v1/builds/diff?build_a=${D1}&build_b=not-a-uuid" "$OT")"
+if [ "$c1" = "200" ] && [ "$self" = "[0,0,0]" ] && [ "$c2" = "404" ] && [ "$c3" = "400" ]; then pass
+else fail "self diff ${c1} sizes ${self} (want 200 [0,0,0]), missing ${c2} (want 404), malformed ${c3} (want 400)" "$(body)"; fi
+
+begin_test "FIX #6098: over 1000 entries the diff compares the first 1000 in attach order and says truncated"
+T1="$(mkbuild "$OT" "${PRE}-t" 1)"
+T2="$(mkbuild "$OT" "${PRE}-t" 2)"
+for pair in "${T1} 1001" "${T2} 1000"; do
+  # shellcheck disable=SC2086 # split the pair into build id and count
+  set -- $pair
+  db "INSERT INTO build_artifacts (build_id, name, path, checksum_sha256, created_at)
+      SELECT '${1}', 'f' || g, 'dist/f' || g, repeat('a', 64), NOW() - make_interval(secs => 2000 - g)
+      FROM generate_series(1, ${2}) g;" >/dev/null
+done
+set --
+bad=""
+for _ in 1 2 3; do
+  c="$(req GET "/api/v1/builds/diff?build_a=${T1}&build_b=${T2}" "$OT")"
+  got="$(jbc '[.added, .removed, .modified] | map(length)')|$(jb '.truncated')"
+  [ "$c|$got" = "200|[0,0,0]|true" ] || bad="${bad} ${c}|${got}"
+done
+if [ -z "$bad" ]; then pass; else fail "capped diff (want 200|[0,0,0]|true on every call):${bad}"; fi
+
 db "DELETE FROM builds WHERE name LIKE '${PRE}-%';" >/dev/null
+db "DELETE FROM artifacts WHERE repository_id IN (SELECT id FROM repositories WHERE key IN ('${P}', '${Q}'));" >/dev/null
 end_suite

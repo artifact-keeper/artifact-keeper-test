@@ -4741,7 +4741,8 @@ jobs:
             tiers: conda-fleet-3k
           # 1.14.0 builds API for web#618: delete, single and bulk, owner
           # and admin rules, BUILD_DELETED audit rows (artifact-keeper#6096);
-          # list filters by name, branch, agent and time (#6097).
+          # list filters by name, branch, agent and time (#6097); links to
+          # stored artifacts and the build diff (#6098).
           # Filesystem only, under a minute. Advisory until the backend PR
           # merges, then dtf-gate.
           - group: builds-api-1.14.0-pending
