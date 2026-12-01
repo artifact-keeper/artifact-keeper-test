@@ -1,0 +1,45 @@
+# DTF tier manifest: migration-source-timestamps  (artifact-keeper#6519; 1.14.0)
+# Profile-set: filesystem / single + upstreams.mock-nexus-dates. The feature
+# lives in the migration worker, so storage is irrelevant; a scripted Nexus
+# source is what lets the oracle choose every date exactly.
+#
+# THE FEATURE (#6519, backend PR #6554)
+#   A migration job with config.import_source_timestamps=true keeps the
+#   source's dates: created_at becomes the earlier of Nexus blobCreated and
+#   lastModified (AQL `created` on Artifactory), clamped to now and dropped
+#   before 2000-01-01, and the
+#   source lastDownloaded becomes ONE download_statistics row with no user, no
+#   IP and the user agent `artifact-keeper-migration/nexus (lastDownloaded)`.
+#   Off by default. updated_at, OCI and conda targets are left alone. A delta
+#   run that skips an artifact as already migrated refreshes its dates, moving
+#   created_at only earlier and the marker row only later.
+#
+# PRIMITIVES
+#   fixtures/mock_nexus_dates.py (profiles/upstreams.mock-nexus-dates.yml)
+#   serves the Nexus 3 listing and download endpoints over files the oracle
+#   copies in, with per-asset dates from a _dates.json it can rewrite between
+#   runs, including Nexus 3.68's duplicated blobCreated key. Two raw repos and
+#   one conda repo holding a real v1 package (fixtures/conda/build.sh).
+#
+# CASES (RED on main, which ignores the flag: import time, no download rows)
+#   (FIX)     created_at is the earliest non-null duplicated blobCreated
+#   (FIX)     created_at is lastModified when it is older (NEXUS-31391)
+#   (FIX)     lastDownloaded is exactly one marker row, no user, no IP
+#   (FIX)     source dates in 2099 land at now, the marker row too
+#   (FIX)     delta run D moves the marker row later (still one row), moves
+#             created_at earlier and adds the marker of a newly downloaded asset
+#   (GUARD)   an asset never downloaded gets no download row
+#   (GUARD)   1970 and 0001 source dates are dropped: import time, no marker row
+#   (GUARD)   updated_at stays the import time
+#   (GUARD)   a conda target keeps the import time and gets no marker row
+#   (GUARD)   without the flag the same dates are ignored
+#   (GUARD)   delta run C over an unchanged source writes nothing (created_at,
+#             updated_at, row xmin and download rows identical)
+#   (CONTROL) both first runs complete with 5 live migrated rows, the conda
+#             repo provisioned as conda_native
+#
+# RATE_LIMIT_ENABLED=false: the oracle polls job state once a second.
+COVERS="6519"
+PROFILES="storage.filesystem upstreams.mock-nexus-dates"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
