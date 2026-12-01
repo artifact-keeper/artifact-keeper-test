@@ -8,7 +8,8 @@
 # mock's control port), DB_CONTAINER, COMMON_SH. Grype (bundled, pre-seeded
 # DB) grades; nothing leaves the host. bash 3.2 clean (macOS).
 #
-# Red: main before #5782. Green: an image of #5782.
+# Red: main before #5782, and #5782 alone for the #5774 cases. Green: an
+# image of #5783.
 # =============================================================================
 set -uo pipefail
 : "${BASE_URL:?}"; : "${COMMON_SH:?}"; : "${DB_CONTAINER:?}"; : "${TRIVY_PORT:?}"
@@ -130,10 +131,11 @@ new_user() { # NAME -> id
     "{\"username\":\"$1\",\"password\":\"${PW}\",\"email\":\"$1@dtf.invalid\"}"
   psql_q "SELECT id FROM users WHERE username='$1'"
 }
-make_reviewer() { # USER_ID
-  psql_q "INSERT INTO role_assignments (user_id, role_id, repository_id)
-          SELECT '$1', id, NULL FROM roles WHERE name = 'security-reviewer'
-          ON CONFLICT DO NOTHING RETURNING 1"
+SR="${BASE_URL}/api/v1/admin/security-reviewers"
+# can_review TOKEN -> 0 when /auth/me lists security_review
+can_review() {
+  req GET "${BASE_URL}/api/v1/auth/me" "$1"
+  [ "$ST" = "200" ] && [ "$(jb 'any(.capabilities[]?; . == "security_review")')" = "true" ]
 }
 break_grype() {
   GRYPE_BAK="${WORK_DIR}/grype.orig"
@@ -169,11 +171,44 @@ req PUT "${BASE_URL}/api/v1/repositories/${AGE}/age-gate" "" '{"enabled":true,"m
 [ "$ST" = "200" ] || { ok=0; err="${err} age:${ST}:$(snippet)"; }
 REQ_ID=$(new_user "$REQ"); REV_ID=$(new_user "$REV"); REV2_ID=$(new_user "$REV2")
 for u in "$REQ_ID" "$REV_ID" "$REV2_ID"; do [ -n "$u" ] || { ok=0; err="${err} user"; }; done
-[ "$(make_reviewer "$REV_ID")" = "1" ] || { ok=0; err="${err} role:${REV}"; }
-[ "$(make_reviewer "$REV2_ID")" = "1" ] || { ok=0; err="${err} role:${REV2}"; }
+req POST "${BASE_URL}/api/v1/groups" "" "{\"name\":\"pex-reviewers-${SUF}\"}"
+GRP_ID=$(jb '.id // empty')
+[ -n "$GRP_ID" ] || { ok=0; err="${err} group:${ST}"; }
+req POST "${BASE_URL}/api/v1/groups/${GRP_ID}/members" "" "{\"user_ids\":[\"${REV2_ID}\"]}"
+[ "$ST" = "200" ] || { ok=0; err="${err} member:${ST}"; }
 REQ_TOK=$(login_as "$REQ" "$PW"); REV_TOK=$(login_as "$REV" "$PW"); REV2_TOK=$(login_as "$REV2" "$PW")
 [ -n "$REQ_TOK" ] && [ -n "$REV_TOK" ] && [ -n "$REV2_TOK" ] || { ok=0; err="${err} login"; }
 if [ "$ok" = 1 ]; then pass; else infra_fail "setup failed:${err}"; end_suite; fi
+
+# ---------------------------------------------------------------------------
+# Granting the reviewer role (artifact-keeper#5774)
+# ---------------------------------------------------------------------------
+begin_test "FIX #5774: a plain user and a repository-scoped admin token cannot grant the role (403)"
+SCOPED_TOK=$(curl -s --max-time 30 -X POST -H "$(auth_header)" -H 'Content-Type: application/json' \
+  -d "{\"name\":\"pex-scoped-${SUF}\",\"scopes\":[\"*\"],\"repo_selector\":{\"match_repos\":[\"$(repo_id "$SCAN")\"]}}" \
+  "${BASE_URL}/api/v1/auth/tokens" | jq -r '.token // empty' 2>/dev/null)
+req PUT "${SR}/users/${REQ_ID}" "$REQ_TOK"; st_user="$ST"
+req PUT "${SR}/users/${REQ_ID}" "${SCOPED_TOK:-none}"; st_scoped="$ST"
+if [ -n "$SCOPED_TOK" ] && [ "$st_user" = "403" ] && [ "$st_scoped" = "403" ] && ! can_review "$REQ_TOK"; then
+  pass
+else
+  fail "plain user HTTP ${st_user}, scoped admin token HTTP ${st_scoped} (token minted: ${SCOPED_TOK:+yes}); requester capability after: $(jb -c '.capabilities')"
+fi
+
+begin_test "FIX #5774: a service account cannot be granted the role (400)"
+SA_ID=$(new_user "pex-sa-${SUF}")
+psql_q "UPDATE users SET is_service_account = true WHERE id = '${SA_ID}' RETURNING 1" >/dev/null
+req PUT "${SR}/users/${SA_ID:-none}" ""
+if [ "$ST" = "400" ]; then pass; else fail "service-account grant HTTP ${ST} $(snippet)"; fi
+
+begin_test "FIX #5774: a grant to a user and one to a group show in /auth/me"
+req PUT "${SR}/users/${REV_ID}" ""; st_u="$ST"
+req PUT "${SR}/groups/${GRP_ID}" ""; st_g="$ST"
+if [ "$st_u" = "204" ] && [ "$st_g" = "204" ] && can_review "$REV_TOK" && can_review "$REV2_TOK"; then
+  pass
+else
+  fail "user grant HTTP ${st_u}, group grant HTTP ${st_g}; reviewer capabilities $(jb -c '.capabilities')"
+fi
 D1=$(golden_sha "$D1_PATH"); D2=$(golden_sha "$D2_PATH"); DU=$(golden_sha "$UNSC_PATH"); DCT=$(golden_sha "$CT_PATH")
 PKG="org.apache.logging.log4j:log4j-core"
 CT_PKG=""; CT_VER=""
@@ -366,6 +401,34 @@ if [ "$ST" = "403" ] && [ "$(jb '.error')" = "scan_blocked" ] && [ "$row_u" = "p
   pass
 else
   fail "HTTP ${ST} error $(jb '.error'); row '${row_u}'"
+fi
+
+# ---------------------------------------------------------------------------
+# Backup and restore keep both grants, DELETE revokes on the next request
+# ---------------------------------------------------------------------------
+begin_test "FIX #5774: a backup then a restore keeps the user grant and the group grant"
+BID=$(curl -s --max-time 30 -X POST -H "$(auth_header)" -H 'Content-Type: application/json' \
+  -d "{\"backup_type\":\"full\",\"repository_ids\":[\"$(repo_id "$SCAN")\"]}" \
+  "${BASE_URL}/api/v1/admin/backups" | jq -r '.id // empty' 2>/dev/null)
+req POST "${BASE_URL}/api/v1/admin/backups/${BID:-none}/execute" ""; st_exec="$ST"
+req DELETE "${SR}/users/${REV_ID}" ""; st_du="$ST"
+req DELETE "${SR}/groups/${GRP_ID}" ""; st_dg="$ST"
+gone=0; can_review "$REV_TOK" || can_review "$REV2_TOK" || gone=1
+req POST "${BASE_URL}/api/v1/admin/backups/${BID:-none}/restore" "" '{}'; st_rest="$ST"
+if [ -n "$BID" ] && [ "$st_exec" = "200" ] && [ "$st_du" = "204" ] && [ "$st_dg" = "204" ] && [ "$gone" = 1 ] \
+   && [ "$st_rest" = "200" ] && can_review "$REV_TOK" && can_review "$REV2_TOK"; then
+  pass
+else
+  fail "backup ${BID:-none} execute HTTP ${st_exec}; revoke HTTP ${st_du}/${st_dg} (both gone: ${gone}); restore HTTP ${st_rest}; reviewer capabilities after $(jb -c '.capabilities')"
+fi
+
+begin_test "FIX #5774: DELETE revokes the user grant on the next request"
+req DELETE "${SR}/users/${REV_ID}" ""; st_del="$ST"
+req GET "${BASE_URL}/api/v1/exceptions/reviews?gate=scan" "$REV_TOK"; st_list="$ST"
+if [ "$st_del" = "204" ] && [ "$st_list" = "403" ] && ! can_review "$REV_TOK"; then
+  pass
+else
+  fail "revoke HTTP ${st_del}; reviewer queue after it HTTP ${st_list}"
 fi
 
 end_suite
