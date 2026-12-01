@@ -30,8 +30,10 @@
 #                   only the shape, because the value reaches `if:` expressions
 #                   and a log line.
 #   GATE_TESTS_SHA  the tests_sha input: empty, or a full 40-hex commit
+#   GATE_BACKEND_SCANNER_DIGEST  the backend_scanner_digest input:
+#                   sha256:<64 hex>, or empty (artifact-keeper#5971)
 #
-# The two GATE_* values come from the workflow-level env, so every job that
+# The GATE_* values come from the workflow-level env, so every job that
 # runs this validator checks them without its step having to pass them.
 #
 # Exits 1 naming every value that is refused. Values are never echoed back.
@@ -75,6 +77,7 @@ if [[ -n "${SCANNER_ADAPTER_DIGEST-}" && -z "${SCANNER_ADAPTER_TAG-}" ]]; then
   bad=1
 fi
 check tests_sha      "${GATE_TESTS_SHA-}" "$SHA_RE"    1
+check backend_scanner_digest "${GATE_BACKEND_SCANNER_DIGEST-}" "$DIGEST_RE" 1
 check only_jobs      "${GATE_ONLY_JOBS-}" "$ONLY_RE"   1
 only_jobs="${GATE_ONLY_JOBS-}"
 if [[ ${#only_jobs} -gt 4096 ]]; then
