@@ -4719,6 +4719,13 @@ jobs:
           # the linked OpenSSL rather than the backend's settings.
           - group: tls-pqc-1.13.0
             tiers: tls-pqc-provider
+          # 1.13.0 (artifact-keeper#6621): a Cargo sparse-index file past
+          # 8 MiB is served whole by a Remote and a two-member Virtual, and
+          # the .crate cksum lookup still reads it, so a crate whose bytes
+          # disagree with the index is not cached. Filesystem only, under a
+          # minute. Advisory until the backend PR merges.
+          - group: cargo-large-index-1.13.0-pending
+            tiers: cargo-large-sparse-index
           # 1.13.0 conda at large-environment scale (artifact-keeper#4172).
           # conda-package-http (#4183): keep-alive and HTTP/2 through Caddy,
           # Content-Length, and Range/Accept-Ranges on the package route (the
