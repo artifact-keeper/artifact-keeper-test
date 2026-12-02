@@ -1,0 +1,22 @@
+# DTF tier manifest: cargo-large-sparse-index  (artifact-keeper#6621)
+# Profile-set: filesystem + upstreams=mock-cargo-large (a Cargo sparse
+# registry whose `dtf-long-index` file is 8.5 MiB).
+#
+# THE BUG: every buffered sparse-index read used the 8 MiB default metadata
+# ceiling, so a crate with a long release history (`swc_core` is over 16 MB)
+# answered 502 on a Remote and 503 on a Virtual, and the `.crate` cksum lookup
+# failed quietly, so a download whose bytes disagree with the index was cached
+# unverified.
+#
+# THE PRIMITIVES
+#   GET /cargo/{remote|virtual}/dt/f-/dtf-long-index, twice (cold, cached)
+#   GET /cargo/{remote}/api/v1/crates/dtf-long-index/{1.0.0|1.0.1}/download,
+#       twice each, with the mock's upstream hit counters
+#
+# RATE_LIMIT_ENABLED=false: a dozen calls back to back.
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: the remotes' upstream is the mock on a
+# private address.
+PROFILES="storage.filesystem upstreams.mock-cargo-large"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"

@@ -1,0 +1,64 @@
+# =============================================================================
+# profiles/upstreams.mock-cargo-large.yml: a Cargo sparse registry with one
+# index file past 8 MiB
+# =============================================================================
+# Adds `mock-cargo-large`, a stdlib-only Python HTTP server
+# (harness/tiers/cargo-large-sparse-index/fixtures/mock_cargo_large.py) that
+# serves config.json, the 8.5 MiB sparse-index file of `dtf-long-index` and its
+# two crates, one of them under a cksum that names other bytes. Used by
+# cargo-large-sparse-index (artifact-keeper#6621).
+#
+# The overlay:
+#   * ADDS `mock-cargo-large` at 172.16.<slot>.94 on a per-slot
+#     172.16.<slot>.0/24 subnet (see the SUBNET CHOICE note in
+#     upstreams.mock-artifactory.yml), so not stacked with another profile on
+#     that subnet. The oracle reads its control endpoints with `docker exec`,
+#     no host port is published.
+#   * PATCHES backend onto that network and sets the private-IP escape hatch
+#     (UPSTREAM_ALLOW_PRIVATE_IPS + AK_SSRF_ALLOW_PRIVATE_CIDRS=172.16/12).
+#
+# Required vars (run.sh exports them): DTF_SLOT, DTF_DIR.
+# =============================================================================
+services:
+  mock-cargo-large:
+    image: docker.io/library/python:3.12-slim
+    container_name: ak-dtf${DTF_SLOT}-mock-cargo-large
+    command: ["python3", "/app/mock_cargo_large.py"]
+    environment:
+      MOCK_PORT: "80"
+      MOCK_SELF: http://172.16.${DTF_SLOT}.94
+    volumes:
+      - "${DTF_DIR}/harness/tiers/cargo-large-sparse-index/fixtures:/app:ro"
+    security_opt:
+      - label=disable
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "python3 -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1/__readyz',timeout=2).read()==b'ok' else 1)\""
+      interval: 3s
+      timeout: 3s
+      retries: 40
+      start_period: 5s
+    networks:
+      mockcargolarge:
+        ipv4_address: 172.16.${DTF_SLOT}.94
+
+  backend:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-cargo-large:
+        condition: service_healthy
+    environment:
+      UPSTREAM_ALLOW_PRIVATE_IPS: "true"
+      AK_SSRF_ALLOW_PRIVATE_CIDRS: 172.16.0.0/12
+    networks:
+      dtf: {}
+      mockcargolarge: {}
+
+networks:
+  mockcargolarge:
+    name: ak-dtf${DTF_SLOT}-mockcargolarge
+    ipam:
+      config:
+        - subnet: 172.16.${DTF_SLOT}.0/24
