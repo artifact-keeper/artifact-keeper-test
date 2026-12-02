@@ -70,13 +70,29 @@ psql_raw() { docker exec "$DB_CONTAINER" psql -U registry -d artifact_registry -
 db_epoch() { psql_q "SELECT extract(epoch FROM clock_timestamp())::numeric(20,3)"; }
 golden_sha() { curl -s --max-time 10 "${MOCK}/__sha256/$1" || true; }
 
-# image_has_grype IMAGE: 0 when the image has /usr/local/bin/grype
+# image_path IMAGE -> the image's PATH (the backend finds grype on it)
+image_path() {
+  docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2>/dev/null \
+    | sed -n 's/^PATH=//p' | head -1
+}
+# image_has_grype IMAGE: 0 when a grype file sits in a directory of the image's PATH.
+# GRYPE_AT is its path (the first one), which mask-grype.yml must cover.
 image_has_grype() {
-  local c rc
+  local c d rc=1 p
+  GRYPE_AT=""
+  p="$(image_path "$1")"
   c="$(docker create "$1" 2>/dev/null)" || return 2
-  docker cp "${c}:/usr/local/bin/grype" - >/dev/null 2>&1; rc=$?
+  for d in $(printf '%s' "${p:-/usr/local/bin:/usr/bin:/bin}" | tr ':' ' '); do
+    if docker cp "${c}:${d}/grype" - >/dev/null 2>&1; then GRYPE_AT="${d}/grype"; rc=0; break; fi
+  done
   docker rm -f "$c" >/dev/null 2>&1
   return $rc
+}
+# image_ref IMAGE -> "<repo digest or none> id=<image id>"
+image_ref() {
+  printf '%s id=%s' \
+    "$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}none{{end}}' "$1" 2>/dev/null)" \
+    "$(docker image inspect --format '{{.Id}}' "$1" 2>/dev/null | cut -c1-19)"
 }
 image_present() { docker image inspect "$1" >/dev/null 2>&1 || docker pull -q "$1" >/dev/null 2>&1; }
 
@@ -150,20 +166,28 @@ if [ -z "$SCANNER_IMAGE" ]; then
   if image_present "$cand"; then SCANNER_IMAGE="$cand"; else SCANNER_IMAGE="$BACKEND_IMAGE"; fi
 fi
 image_present "$SCANNER_IMAGE"
-image_has_grype "$BACKEND_IMAGE"; api_grype=$?
+image_has_grype "$BACKEND_IMAGE"; api_grype=$?; api_at="$GRYPE_AT"
 image_has_grype "$SCANNER_IMAGE"; worker_grype=$?
 [ "$api_grype" = 0 ] && MASK=1
-note "api image=${BACKEND_IMAGE} ships grype=$([ "$api_grype" = 0 ] && echo yes || echo no) (masked=${MASK})"
-note "worker image=${SCANNER_IMAGE} ships grype=$([ "$worker_grype" = 0 ] && echo yes || echo no)"
+note "api image=${BACKEND_IMAGE} ships grype=$([ "$api_grype" = 0 ] && echo "yes at ${api_at}" || echo no) (masked=${MASK})"
+note "worker image=${SCANNER_IMAGE} ($(image_ref "$SCANNER_IMAGE")) ships grype=$([ "$worker_grype" = 0 ] && echo "yes at ${GRYPE_AT}" || echo no)"
 ok=1
 [ "$worker_grype" = 0 ] || ok=0
+# mask-grype.yml covers /usr/local/bin/grype only
+[ "$MASK" = 0 ] || [ "$api_at" = "/usr/local/bin/grype" ] || ok=0
 if [ "$ok" = 1 ]; then up_api_and_worker || ok=0; fi
-# The binary itself: neither image has a shell.
+# The binary itself, by path and resolved through PATH as the backend does:
+# neither image has a shell.
 docker exec "$API" /usr/local/bin/grype version >"${W}/api-grype.out" 2>&1; api_runs=$?
+docker exec "$API" grype version >"${W}/api-grype-path.out" 2>&1; api_path_runs=$?
 docker exec "$WORKER" /usr/local/bin/grype version >"${W}/worker-grype.out" 2>&1; worker_runs=$?
+docker exec "$WORKER" grype version >"${W}/worker-grype-path.out" 2>&1; worker_path_runs=$?
 note "grype runs: api exit=${api_runs} ($(head -c 120 "${W}/api-grype.out" | tr '\n' ' ')) worker exit=${worker_runs}"
+note "grype on PATH: api exit=${api_path_runs} ($(head -c 120 "${W}/api-grype-path.out" | tr '\n' ' ')) worker exit=${worker_path_runs}"
 [ "$api_runs" != 0 ] || ok=0
+[ "$api_path_runs" != 0 ] || ok=0
 [ "$worker_runs" = 0 ] || ok=0
+[ "$worker_path_runs" = 0 ] || ok=0
 CT_D=$(golden_sha "maven2/${CTEXT}"); L4_D=$(golden_sha "maven2/${LOG4J}"); CL_D=$(golden_sha "maven2/${CLEAN}")
 curl -sf --max-time 20 -o "${W}/ctext.jar" "${MOCK}/maven2/${CTEXT}" || ok=0
 [ -n "$CT_D" ] && [ -n "$L4_D" ] && [ -n "$CL_D" ] || ok=0
@@ -176,7 +200,7 @@ acts="$(scan_cfg "$FO" fail_open)$(scan_cfg "$FC" fail_closed)$(scan_cfg "$FC2" 
 [ "$acts" = "fail_openfail_closedfail_closed" ] || ok=0
 if [ "$ok" = 1 ]; then pass
 else
-  infra_fail "setup failed (worker image grype=${worker_grype} api grype exit=${api_runs} worker grype exit=${worker_runs} actions='${acts}')" "$DETAIL"
+  infra_fail "setup failed (worker image grype=${worker_grype} api grype exit=${api_runs}/${api_path_runs:-} worker grype exit=${worker_runs}/${worker_path_runs:-} actions='${acts}')" "$DETAIL"
   end_suite
 fi
 
@@ -225,6 +249,27 @@ finish_case "the repository rescan did not run on the worker"
 
 # =============================================================================
 reset_case
+begin_test "FIX #5971: a rescan-for-inventory is scanned on the worker, not in the API pod"
+# The endpoint picks artifacts whose newest completed scan has no inventory rows.
+psql_q "DELETE FROM scan_packages WHERE scan_result_id IN (SELECT s.id FROM scan_results s
+          JOIN artifacts a ON a.id = s.artifact_id JOIN repositories r ON r.id = a.repository_id
+          WHERE r.key = '${LOC}')" >/dev/null
+sleep 2
+T_INV="$(db_epoch)"
+resp="$(api_post "/api/v1/admin/rescan-for-inventory" '{"limit":1000}' 2>&1)"; rc=$?
+note "rescan-for-inventory: rc=${rc} $(printf '%s' "$resp" | head -c 200)"
+[ "$rc" = 0 ] || fail_g "the rescan-for-inventory request failed"
+[ "$(printf '%s' "$resp" | jq -r '.artifacts_enqueued // 0' 2>/dev/null)" -ge 1 ] 2>/dev/null \
+  || fail_g "no artifact picked for the inventory rescan"
+wait_until "inventory rescan" 180 all_scanned "$LOC" "$T_INV"
+r="$(grype_rows "$LOC" "$T_INV")"
+note "grype rows since the inventory rescan (completed|failed|artifacts)=${r}"
+all_scanned "$LOC" "$T_INV" || fail_g "no completed grype rescan of the artifact (failed: $(grype_errors "$LOC" "$T_INV"))"
+[ "$(echo "$r" | cut -d'|' -f2)" = "0" ] || fail_g "the inventory rescan left failed grype rows: $(grype_errors "$LOC" "$T_INV")"
+finish_case "the inventory rescan did not run on the worker"
+
+# =============================================================================
+reset_case
 begin_test "CONTROL: fail_open proxy pulls are served pending and scanned on the worker"
 pull "$FO" "$CLEAN"; c_st="$ST"; c_sc="$SCAN"
 pull "$FO" "$LOG4J"; l_st="$ST"; l_sc="$SCAN"
@@ -257,13 +302,14 @@ finish_case "fail_closed did not reuse the verdict the worker graded"
 reset_case
 begin_test "CONTROL: with no live worker reporting its version, a fail_closed pull does not reuse the verdict"
 docker stop "$WORKER" >/dev/null 2>&1
-psql_q "UPDATE scan_worker_scanner_versions SET reported_at = now() - interval '10 minutes'" >/dev/null
+aged="$(psql_q "WITH u AS (UPDATE scan_worker_scanner_versions SET reported_at = now() - interval '10 minutes' RETURNING 1) SELECT count(*) FROM u")"
+note "worker version rows aged: ${aged:-none (no scan_worker_scanner_versions table)}"
 # The API reads the worker versions at most every 30 s.
 sleep 35
 before="$(pscanned_at "$CL_D")"
 pull "$FC2" "$CLEAN"
 note "worker stopped: fail_closed dtf-clean via ${FC2}: ${ST} X-AK-Scan=${SCAN:-none}; verdict scanned_at ${before} -> $(pscanned_at "$CL_D")"
-[ "$ST" != "200" ] || fail_g "served 200 from a verdict no live worker vouches for"
+[ "$ST" = "423" ] || fail_g "answered ${ST}, not the fail-closed 423"
 finish_case "a stale verdict was trusted with no worker alive"
 
 end_suite
