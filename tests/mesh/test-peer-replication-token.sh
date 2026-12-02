@@ -51,11 +51,11 @@ case "$status" in 200|201) pass ;; *) fail "HTTP ${status}" ;; esac
 
 begin_test "Unmarked push to the listed repository is refused"
 status=$(peer_put "$LISTED_KEY")
-case "$status" in 401|403) pass ;; *) fail "HTTP ${status}" ;; esac
+if [ "$status" = "403" ]; then pass; else fail "HTTP ${status}"; fi
 
 begin_test "Marked push to an unlisted repository is refused"
 status=$(peer_put "$OTHER_KEY" -H "X-Artifact-Keeper-Replication: true")
-case "$status" in 401|403) pass ;; *) fail "HTTP ${status}" ;; esac
+if [ "$status" = "403" ]; then pass; else fail "HTTP ${status}"; fi
 
 begin_test "The peer token cannot mint another token"
 status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT -X POST \
@@ -63,7 +63,7 @@ status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT -X POST \
   -H "Content-Type: application/json" \
   -d "{\"name\":\"x-${RUN_ID}\",\"scopes\":[\"write:artifacts\"]}" \
   "${BASE_URL}/api/v1/auth/tokens" || true)
-case "$status" in 401|403) pass ;; *) fail "HTTP ${status}" ;; esac
+if [ "$status" = "403" ]; then pass; else fail "HTTP ${status}"; fi
 
 begin_test "Deleting the peer revokes the token"
 api_delete "/api/v1/peers/${PEER_ID}" >/dev/null
