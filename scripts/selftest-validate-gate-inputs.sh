@@ -51,6 +51,7 @@ expect 0 "only_jobs: one job"                           BACKEND_TAG=sha-a94c2fd 
 expect 0 "only_jobs: jobs and DTF legs"                 BACKEND_TAG=sha-a94c2fd GATE_ONLY_JOBS='collect-results dtf-gate/storage-1.11.0 dtf-gate/conda-1.11.0-b pullthrough-tests'
 expect 0 "tests_sha: a full commit"                     BACKEND_TAG=sha-a94c2fd GATE_TESTS_SHA=0495cf0389b14ecb63bc62b510d58e9c33425d6c
 expect 0 "only_jobs and tests_sha empty"                BACKEND_TAG=sha-a94c2fd GATE_ONLY_JOBS= GATE_TESTS_SHA=
+expect 0 "release-candidate.yml: the -scanner digest"   BACKEND_TAG=sha-a94c2fd BACKEND_DIGEST="$DIGEST" GATE_BACKEND_SCANNER_DIGEST="$DIGEST"
 expect 0 "a 128-character name"                         BACKEND_TAG="$(printf 'a%.0s' $(seq 128))"
 
 echo "validate-gate-inputs.sh: everything else is refused"
@@ -78,6 +79,7 @@ expect 1 "adapter digest: a tag in it"                  BACKEND_TAG=1.12.0 SCANN
 expect 1 "tests_sha: short"                             BACKEND_TAG=1.12.0 GATE_TESTS_SHA=0495cf0
 expect 1 "tests_sha: a branch name"                     BACKEND_TAG=1.12.0 GATE_TESTS_SHA=main
 expect 1 "tests_sha: upper-case hex"                    BACKEND_TAG=1.12.0 GATE_TESTS_SHA=0495CF0389B14ECB63BC62B510D58E9C33425D6C
+expect 1 "backend_scanner_digest: a tag"               BACKEND_TAG=1.13.0 GATE_BACKEND_SCANNER_DIGEST=1.13.0-scanner
 expect 1 "only_jobs: a comma"                           BACKEND_TAG=1.12.0 GATE_ONLY_JOBS='repo-tests,auth-tests'
 expect 1 "only_jobs: two spaces"                        BACKEND_TAG=1.12.0 GATE_ONLY_JOBS='repo-tests  auth-tests'
 expect 1 "only_jobs: a leading space"                   BACKEND_TAG=1.12.0 GATE_ONLY_JOBS=' repo-tests'

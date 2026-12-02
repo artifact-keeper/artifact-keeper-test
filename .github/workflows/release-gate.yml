@@ -52,6 +52,11 @@ on:
         required: false
         type: string
         default: ''
+      backend_scanner_digest:
+        description: 'Manifest-list digest (sha256:...) of <backend_tag>-scanner, the backend image with grype (artifact-keeper#5971). Set = every backend the gate deploys runs that image, pinned to it. Empty = backend_tag, which has grype only before 1.13.0.'
+        required: false
+        type: string
+        default: ''
       test_suite:
         description: Test suite to run
         required: false
@@ -130,6 +135,11 @@ on:
         default: 'latest'
       backend_digest:
         description: 'Manifest-list digest (sha256:...) to pin the backend deploy to. Empty = tag only.'
+        required: false
+        type: string
+        default: ''
+      backend_scanner_digest:
+        description: 'Manifest-list digest (sha256:...) of <backend_tag>-scanner, the backend image with grype (artifact-keeper#5971). Set = every backend the gate deploys runs that image, pinned to it. Empty = backend_tag, which has grype only before 1.13.0.'
         required: false
         type: string
         default: ''
@@ -250,6 +260,10 @@ env:
   # GATE_ONLY_JOBS (artifact-keeper-test#830).
   GATE_ONLY_JOBS: ${{ inputs.only_jobs }}
   GATE_TESTS_SHA: ${{ inputs.tests_sha }}
+  # From 1.13.0 the plain backend image has no grype and `<backend_tag>-scanner`
+  # carries it (artifact-keeper#5971). Every gate stack scans in process, so
+  # with this digest each one runs that image.
+  GATE_BACKEND_SCANNER_DIGEST: ${{ inputs.backend_scanner_digest }}
 
 jobs:
   # -------------------------------------------------------------------
@@ -432,6 +446,7 @@ jobs:
           # Compose the digest-pinned image ref. Empty BACKEND_DIGEST =>
           # plain tag (byte-identical to the pre-digest behaviour).
           BACKEND_TAG_PINNED="${BACKEND_TAG}${BACKEND_DIGEST:+@${BACKEND_DIGEST}}"
+          [ -z "${GATE_BACKEND_SCANNER_DIGEST}" ] || BACKEND_TAG_PINNED="${BACKEND_TAG}-scanner@${GATE_BACKEND_SCANNER_DIGEST}"
           rc=0
           ./scripts/clean-install-smoke.sh \
             --run-id "${RUN_ID}" \
@@ -539,6 +554,7 @@ jobs:
           # Compose the digest-pinned image ref. Empty BACKEND_DIGEST =>
           # plain tag (byte-identical to the pre-digest behaviour).
           BACKEND_TAG_PINNED="${BACKEND_TAG}${BACKEND_DIGEST:+@${BACKEND_DIGEST}}"
+          [ -z "${GATE_BACKEND_SCANNER_DIGEST}" ] || BACKEND_TAG_PINNED="${BACKEND_TAG}-scanner@${GATE_BACKEND_SCANNER_DIGEST}"
           ./tests/release-gate/clean-install-smoke-with-deps.sh \
             --run-id "${RUN_ID}" \
             --backend-tag "${BACKEND_TAG_PINNED}" \
@@ -637,6 +653,7 @@ jobs:
           # released image, not the candidate). Empty BACKEND_DIGEST =>
           # plain tag (byte-identical to the pre-digest behaviour).
           BACKEND_TAG_PINNED="${BACKEND_TAG}${BACKEND_DIGEST:+@${BACKEND_DIGEST}}"
+          [ -z "${GATE_BACKEND_SCANNER_DIGEST}" ] || BACKEND_TAG_PINNED="${BACKEND_TAG}-scanner@${GATE_BACKEND_SCANNER_DIGEST}"
           ./tests/release-gate/chart-upgrade-smoke.sh \
             --run-id "${RUN_ID}" \
             --previous-tag "${PREVIOUS_TAG}" \
@@ -721,6 +738,7 @@ jobs:
           # Compose the digest-pinned image ref. Empty BACKEND_DIGEST =>
           # plain tag (byte-identical to the pre-digest behaviour).
           BACKEND_TAG_PINNED="${BACKEND_TAG}${BACKEND_DIGEST:+@${BACKEND_DIGEST}}"
+          [ -z "${GATE_BACKEND_SCANNER_DIGEST}" ] || BACKEND_TAG_PINNED="${BACKEND_TAG}-scanner@${GATE_BACKEND_SCANNER_DIGEST}"
           # The scanner-adapter being released, not the chart's pin
           # (artifact-keeper-test#380): the Release Candidate passes the
           # certified adapter as tag + manifest-list digest. Through a values
@@ -773,10 +791,10 @@ jobs:
       - name: Assert deployed pod runs the pinned digest
         # Only runs when the caller pinned a digest; the empty-default
         # path (routine dispatches / old callers) skips this entirely.
-        if: inputs.backend_digest != ''
+        if: inputs.backend_digest != '' || inputs.backend_scanner_digest != ''
         env:
           RUN_ID: ${{ steps.setup.outputs.run_id }}
-          BACKEND_DIGEST: ${{ inputs.backend_digest }}
+          BACKEND_DIGEST: ${{ inputs.backend_scanner_digest || inputs.backend_digest }}
         run: |
           NAMESPACE="test-${RUN_ID}"
           # app.kubernetes.io/component=backend is a stable selector label
@@ -4434,6 +4452,7 @@ jobs:
           # Compose the digest-pinned image ref. Empty BACKEND_DIGEST =>
           # plain tag (same composition as the k8s deploy jobs above).
           BACKEND_TAG_PINNED="${BACKEND_TAG}${BACKEND_DIGEST:+@${BACKEND_DIGEST}}"
+          [ -z "${GATE_BACKEND_SCANNER_DIGEST}" ] || BACKEND_TAG_PINNED="${BACKEND_TAG}-scanner@${GATE_BACKEND_SCANNER_DIGEST}"
           IMG="ghcr.io/artifact-keeper/artifact-keeper-backend:${BACKEND_TAG_PINNED}"
           chmod +x deploy-test/harness/run-tiers.sh deploy-test/harness/run.sh
           read -r -a TIERS <<< "${TIERS_LIST}"
@@ -4735,6 +4754,7 @@ jobs:
           DTF_GROUP: ${{ matrix.group }}
         run: |
           BACKEND_TAG_PINNED="${BACKEND_TAG}${BACKEND_DIGEST:+@${BACKEND_DIGEST}}"
+          [ -z "${GATE_BACKEND_SCANNER_DIGEST}" ] || BACKEND_TAG_PINNED="${BACKEND_TAG}-scanner@${GATE_BACKEND_SCANNER_DIGEST}"
           IMG="ghcr.io/artifact-keeper/artifact-keeper-backend:${BACKEND_TAG_PINNED}"
           chmod +x deploy-test/harness/run-tiers.sh deploy-test/harness/run.sh
           read -r -a TIERS <<< "${TIERS_LIST}"
