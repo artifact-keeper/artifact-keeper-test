@@ -14,20 +14,24 @@
 # written by the worker.
 #
 # THE CHANGE (#5971): API pods can run without grype when the scan queue is
-# on. Repository rescans queue one job per artifact for the workers instead of
-# scanning in the API process, and a pod without grype judges a stored proxy
-# verdict against the CVE scanner versions the live workers report
-# (scan_worker_scanner_versions), so fail_closed reuses a fresh verdict.
+# on. Repository and inventory rescans queue one job per artifact for the
+# workers instead of scanning in the API process, and a pod without grype
+# judges a stored proxy verdict against the CVE scanner versions the live
+# workers report (scan_worker_scanner_versions), so fail_closed reuses a
+# fresh verdict.
 #
 # THE GATES
 #   (FIX)      RED on main before #6060 (API pod without grype: no startup
-#              notice, the repository rescan runs in process and its grype rows
-#              fail, a fail_closed pull cannot tell the verdict is fresh and
-#              scans again in the API pod, 423). GREEN on main + #6060 + #6061.
+#              notice, the repository and inventory rescans run in process and
+#              their grype rows fail, a fail_closed pull cannot tell the
+#              verdict is fresh and scans again in the API pod, 423). GREEN on
+#              main + #6060 + #6061.
 #              #5971 the API pod logs that hosted scans go to the workers;
 #              #5971 POST /api/v1/security/scan with repository_id and
 #                    bypass_dedup: every artifact gets a completed grype row
 #                    that ran (not reused) after the request, none failed;
+#              #5971 POST /api/v1/admin/rescan-for-inventory, the artifact's
+#                    inventory rows deleted first: the same, on the worker;
 #              #5971 a fail_closed Remote serves dtf-clean 200 from the clean
 #                    verdict the worker graded, its scanned_at unchanged.
 #   (CONTROL)  must hold on BOTH images:
@@ -36,7 +40,7 @@
 #              fail_open pulls of dtf-clean and log4j-core 2.14.1 are 200 and
 #              get clean and vulnerable verdicts;
 #              with the worker stopped and its version row aged past 120 s, a
-#              fail_closed pull through another Remote is not served 200.
+#              fail_closed pull through another Remote answers 423.
 #
 # RATE_LIMIT_ENABLED=false: back to back API calls and polling.
 COVERS="5971"
