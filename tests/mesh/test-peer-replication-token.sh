@@ -39,8 +39,6 @@ if api_post_capture "/api/v1/peers/${PEER_ID}/replication-token" \
   "{\"name\":\"tok-${RUN_ID}\",\"repository_ids\":[\"${LISTED_ID}\"]}"; then
   PEER_TOKEN=$(echo "$API_BODY" | jq -r '.token')
   pass
-elif [ "$API_STATUS" = "404" ]; then
-  skip_suite "replication-token endpoint not available (artifact-keeper#5516)"
 else
   fail_fatal "mint returned HTTP ${API_STATUS}: ${API_BODY}"
 fi
