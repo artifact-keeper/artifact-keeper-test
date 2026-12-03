@@ -1,0 +1,31 @@
+# =============================================================================
+# profiles/plugins.replica-local-dir.yml: replicas b and c each get their own,
+#                                         non-persistent PLUGINS_DIR
+# =============================================================================
+# Layered on topology.three-replica-cold (which adds backend-b and backend-c on
+# the shared /data volume) and plugins.example-signed (which trusts the
+# wasm-plugin-execution fixture's signing key on `backend`).
+#
+# - A tmpfs at /data/plugins on backend-b and backend-c hides the shared
+#   volume's plugins directory: each of them sees only its own, empty one, and
+#   loses it on every restart, like a pod without persistent disk. `backend`
+#   keeps /data/plugins on the volume.
+# - The same PLUGINS_TRUSTED_PUBKEY as plugins.example-signed, so every
+#   replica runs the same plugin policy.
+# - json-file logging, so the oracle can read each replica's log.
+#
+# Used by tiers/wasm-plugin-replicas (artifact-keeper#6639).
+# =============================================================================
+x-replica-local-plugins: &replica-local-plugins
+  environment:
+    PLUGINS_TRUSTED_PUBKEY: "noOx5+eNhMkG2D7BeAFu0zfYDOhbRdbzRq/G+4uuJaQ="
+  tmpfs:
+    - /data/plugins
+  logging:
+    driver: json-file
+
+services:
+  backend-b:
+    <<: *replica-local-plugins
+  backend-c:
+    <<: *replica-local-plugins
