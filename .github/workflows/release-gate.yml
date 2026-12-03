@@ -4213,9 +4213,15 @@ jobs:
           # in the log, and polling the report probes the adapter at most
           # once (artifact-keeper#5177, scan-vuln-db-age; a python stand-in
           # adapter, no Trivy DB; under a minute), red on main before the
-          # fix, NOT ON THIS LINE on a 1.12.x candidate. Required.
+          # fix, NOT ON THIS LINE on a 1.12.x candidate. A Cargo or Maven
+          # delete on one replica clears the cached sparse index and
+          # maven-metadata.xml (Local and Virtual) on the other replica within
+          # 10 s, not the 300 s / 60 s TTL (artifact-keeper#6606, #6772,
+          # cache-delete-across-replicas; filesystem + topology.two-replica,
+          # under a minute), red on main before #6771, NOT ON THIS LINE on a
+          # 1.12.x candidate. Required.
           - group: ops-1.13.0
-            tiers: health-monitor-dependencies ops-log-noise-1130 multi-replica-cold-boot scan-vuln-db-age
+            tiers: health-monitor-dependencies ops-log-noise-1130 multi-replica-cold-boot scan-vuln-db-age cache-delete-across-replicas
           # 1.13.0 robustness fixes. A Remote MCP sync pass whose process is
           # killed (docker kill of the backend mid-pass, against the
           # webhooks.mock-blackhole :81 upstream) is reported by GET

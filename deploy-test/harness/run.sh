@@ -660,7 +660,7 @@ case "$CMD" in
              proxy-scan-db-update-grace proxy-redirect-hold-replicas \
              scan-on-proxy-repo-concurrency \
              mcp-sync-interrupted-pass push-sync-partition-retry db-read-retry-failover shutdown-drain \
-             lifecycle-sweep-derived-state verify-skip-client-verified-oci \
+             lifecycle-sweep-derived-state cache-delete-across-replicas verify-skip-client-verified-oci \
              verify-skip-client-verified-oci-default go-zip-gomod-size-bound \
              maven-virtual-metadata-strict webhook-response-body-bound \
              lifecycle-oci-edges-retire-fanout lifecycle-oci-held-child \
