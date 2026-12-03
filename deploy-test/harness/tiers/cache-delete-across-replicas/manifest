@@ -1,0 +1,35 @@
+# DTF tier manifest: cache-delete-across-replicas  (artifact-keeper#6606, item 1)
+# Profile-set: filesystem + topology.two-replica (a second backend `backend-b`
+# on the same Postgres and /data volume, listening on 127.0.0.1:8081 inside
+# backend's network namespace).
+#
+# THE BUG (#6606, from the #6333 audit)
+#   The Cargo sparse-index cache and the Maven maven-metadata.xml caches (the
+#   per-GA generation cache and the Virtual merge cache) live in each backend
+#   process. A delete clears them on the replica that handled it only. The
+#   other replicas keep listing the removed version for up to 300 s (Cargo)
+#   or 60 s (Maven). A Maven delete did not drop the Virtual merges at all.
+#
+# THE ORACLE (oracle.sh)
+#   Replica A (BASE_URL) takes every write; replica B is read through
+#   `docker exec <backend> curl http://127.0.0.1:8081/...`.
+#     Maven: publish 1.0.0 and 2.0.0 of one GA to a Local with a Virtual over
+#            it, read maven-metadata.xml of the Local and the Virtual on B
+#            (warms B's caches), delete 2.0.0 (pom and jar) on A, then read B
+#            again for up to 10 s.
+#     Cargo: publish 0.1.0 and 0.2.0 of one crate to a Local with a Virtual
+#            over it, read the sparse index of both on B (warms B's cache),
+#            delete 0.2.0 on A, then read B again for up to 10 s.
+#   CONTROLs (every image): B lists both versions before the delete, the
+#   deletes answer 2xx, and A itself stops listing the removed version.
+#   FIX cases are RED on main (B keeps the removed version until its TTL)
+#   and GREEN once the invalidation is broadcast to the other replicas.
+#
+# Teardown after --keep: backend-b lives in backend's network namespace, so
+#   harness/run.sh down --slot N --topology two-replica
+#
+# RATE_LIMIT_ENABLED=false: ~40 authenticated calls back to back.
+COVERS="6606"
+PROFILES="storage.filesystem topology.two-replica"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
