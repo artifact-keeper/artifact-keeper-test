@@ -29,7 +29,7 @@
 #   harness/run.sh down --slot N --topology two-replica
 #
 # RATE_LIMIT_ENABLED=false: ~40 authenticated calls back to back.
-COVERS="6606"
+COVERS="6606 6772 6773"
 PROFILES="storage.filesystem topology.two-replica"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
