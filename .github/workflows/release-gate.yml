@@ -4313,10 +4313,15 @@ jobs:
           # through the parse and sweep leftover spill directories at startup
           # (#5005, conda-remote-shards-synth-flight, upstreams.mock-conda,
           # under a minute).
+          # A Generic Remote forwards only the query parameters named in
+          # generic_forwarded_query_params, each variant cached on its own,
+          # never a download ticket; the default forwards nothing
+          # (artifact-keeper#6563, generic-remote-query-forwarding;
+          # filesystem, upstreams.mock-recorder, under a minute).
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-robustness
-            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename proxy-upstream-limits proxy-upstream-limits-opt-out lifecycle-oci-edges-retire-fanout conda-cep47-followups conda-jlap-trim-batched conda-remote-shards-synth-flight promotion-chain-s3-same-bytes
+            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename proxy-upstream-limits proxy-upstream-limits-opt-out lifecycle-oci-edges-retire-fanout conda-cep47-followups conda-jlap-trim-batched conda-remote-shards-synth-flight promotion-chain-s3-same-bytes generic-remote-query-forwarding
           # 1.13.0 contributor format fixes, each through the real client or
           # the wire protocol.
           # A noarch and a linux-64 conda package migrated from an

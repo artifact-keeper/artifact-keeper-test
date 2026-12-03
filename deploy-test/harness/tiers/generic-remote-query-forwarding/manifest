@@ -1,0 +1,28 @@
+# DTF tier manifest: generic-remote-query-forwarding  (artifact-keeper#6563)
+# Profile-set: filesystem + upstreams.mock-recorder (a stdlib HTTP mock on
+# 172.16.<slot>.77 whose answers can be keyed on path AND query, and whose
+# /__log records every request line as received).
+#
+# #6563: a Generic Remote dropped the request's query string. The download
+# route fetched the upstream with the path alone and keyed the proxy cache on
+# it, so `dl/?mode=json` against go.dev was proxied and cached as the HTML
+# downloads page. The fix (artifact-keeper#6701, 1.13.0) makes forwarding
+# opt-in per Generic Remote: `generic_forwarded_query_params` names the
+# parameters forwarded; each forwarded variant is its own cache entry;
+# credentials (`ticket`, `token`, `X-Amz-*`, ...) are never forwarded.
+#
+# FIX: the setting is read back; with `mode` allow-listed, `dl/?mode=json`
+# answers the JSON and `dl/` the HTML, one upstream fetch each, so they are
+# cached separately; a non-allow-listed parameter is dropped and served from
+# the cache; `ticket` is refused in the list (400).
+# CONTROL: with no setting, `dl/?mode=json` reaches the upstream as `dl/`
+# (the default is unchanged); a ticket-authenticated download through the
+# opted-in Remote never carries the ticket to the upstream.
+#
+# Red on main before the fix (artifact-keeper 1.13.0); NOT ON THIS LINE on a
+# 1.12.x candidate.
+PROFILES="storage.filesystem upstreams.mock-recorder"
+ORACLE="oracle.sh"
+COVERS="6563"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
