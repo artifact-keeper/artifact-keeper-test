@@ -438,7 +438,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             extra_claims = json.loads(one("claims", "{}") or "{}")
         except ValueError:
-            return self._text(400, "authorize: claims is not JSON")
+            extra_claims = None
+        if not isinstance(extra_claims, dict):
+            return self._text(400, "authorize: claims must be a JSON object")
         omit = [c for c in (one("omit", "") or "").split(",") if c]
 
         code = encode_code(

@@ -68,7 +68,7 @@ sign_in() {
   authz=$(curl -s -b "$jar" -c "$jar" -o /dev/null -w '%{redirect_url}' "${SSO}/oidc/${pid}/login" || true)
   [ -n "$authz" ] || { echo "000-no-login-redirect"; return; }
   cb=$(curl -s -o /dev/null -w '%{redirect_url}' \
-    "${authz}&sub=${sub}&email=${sub}%40dtf.test&claims=$(jq -rn --arg c "$claims" '$c|@uri')&omit=${omit}" || true)
+    "${authz}&sub=${sub}&email=${sub}%40dtf.test&claims=$(jq -rn --arg c "$claims" '$c|@uri')&omit=$(jq -rn --arg o "$omit" '$o|@uri')" || true)
   [ -n "$cb" ] || { echo "000-no-authorize-redirect"; return; }
   : > "$W/$tag.hdr"
   curl -s -b "$jar" -c "$jar" -D "$W/$tag.hdr" -o /dev/null -w '%{http_code}' "$cb" || echo 000
@@ -169,6 +169,11 @@ else
        "$(grep -i '^set-cookie' "$W/lo.hdr" | sed -E 's/=([^;]{8})[^;]*;/=\1...;/' || true)"
 fi
 
+# The revocation control below needs a live session before logout, or its 401
+# would prove nothing.
+AT_LO="$(set_cookie "$W/lo.hdr" ak_access_token)"
+ME_LO_BEFORE="$(me_status lo)"
+
 begin_test "FIX #6505: (b) logout returns the IdP end_session_url with client_id, id_token_hint and the allowed redirect"
 st="$(sign_out lo)"
 URL="$(end_session_url lo)"
@@ -176,7 +181,8 @@ if [ "$st" != "200" ]; then
   fail "logout answered ${st}" "$(snip "$W/lo-logout.body")"
 elif [ "${URL%%\?*}" != "$END_SESSION" ]; then
   fail "end_session_url is '${URL}', expected it on ${END_SESSION}" "$(snip "$W/lo-logout.body")"
-elif [ "$(query_param "$URL" client_id)" != "dtf-client-dtf-6505-logout-${SUF}" ] \
+elif [ -z "$HINT" ] \
+     || [ "$(query_param "$URL" client_id)" != "dtf-client-dtf-6505-logout-${SUF}" ] \
      || [ "$(query_param "$URL" id_token_hint)" != "$HINT" ] \
      || [ "$(query_param "$URL" post_logout_redirect_uri)" != "$ALLOWED_REDIRECT" ]; then
   fail "end_session_url parameters wrong" "$URL"
@@ -201,7 +207,9 @@ else
 fi
 
 begin_test "CONTROL: the signed-out session is revoked"
-if [ "$(me_status lo)" = "401" ]; then
+if [ -z "$AT_LO" ] || [ "$ME_LO_BEFORE" != "200" ]; then
+  fail "no live session before logout (access token '${AT_LO:0:8}', /auth/me ${ME_LO_BEFORE})"
+elif [ "$(me_status lo)" = "401" ]; then
   pass
 else
   fail "/auth/me still accepts the signed-out session ($(me_status lo))"
@@ -233,9 +241,13 @@ fi
 begin_test "CONTROL: a provider without rp_initiated_logout logs out with no end_session_url"
 SUB_PL="dtf-plain-logout-${SUF}"
 st="$(sign_in "${P[plain]}" "$SUB_PL" '{}' '' pl)"
+AT_PL="$(set_cookie "$W/pl.hdr" ak_access_token)"
+ME_PL_BEFORE="$(me_status pl)"
 lst="$(sign_out pl)"
 if [ "$st" != "307" ] || [ "$lst" != "200" ]; then
   fail "callback ${st} / logout ${lst}, expected 307 / 200"
+elif [ -z "$AT_PL" ] || [ "$ME_PL_BEFORE" != "200" ]; then
+  fail "no live session before logout (access token '${AT_PL:0:8}', /auth/me ${ME_PL_BEFORE})"
 elif [ -n "$(set_cookie "$W/pl.hdr" ak_oidc_logout_hint)" ]; then
   fail "the callback stored an id_token for a provider that did not opt in"
 elif [ -n "$(end_session_url pl)" ]; then
