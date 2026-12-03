@@ -4308,8 +4308,11 @@ jobs:
           # under a minute).
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
+          # Conda PUT and POST uploads may outlast the global deadline while
+          # making progress, and an interrupted PUT ends with 408
+          # (artifact-keeper#6568, conda-upload-timeout; under a minute).
           - group: fixes-1.13.0-robustness
-            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename proxy-upstream-limits proxy-upstream-limits-opt-out lifecycle-oci-edges-retire-fanout conda-cep47-followups conda-jlap-trim-batched conda-remote-shards-synth-flight promotion-chain-s3-same-bytes
+            tiers: mcp-sync-interrupted-pass push-sync-partition-retry lifecycle-sweep-derived-state verify-skip-client-verified-oci verify-skip-client-verified-oci-default maven-virtual-metadata-strict webhook-response-body-bound conda-cep47-indexed-timestamp conda-cep47-future-timestamp-reject promotion-peer-delivery presigned-download-filename proxy-upstream-limits proxy-upstream-limits-opt-out lifecycle-oci-edges-retire-fanout conda-cep47-followups conda-jlap-trim-batched conda-remote-shards-synth-flight promotion-chain-s3-same-bytes conda-upload-timeout
           # 1.13.0 contributor format fixes, each through the real client or
           # the wire protocol.
           # A noarch and a linux-64 conda package migrated from an
