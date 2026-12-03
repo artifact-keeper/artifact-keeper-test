@@ -1,0 +1,88 @@
+name: TLS PQC Advisory
+
+# ---------------------------------------------------------------------
+# The advisory DTF tier for the TLS provider switch and post-quantum key
+# exchange (artifact-keeper#6754, A2 of the FIPS/PQC rollout #6728).
+#
+# Runs deploy-test/harness/tiers/tls-pqc-provider against a backend image:
+# the three modes (default aws-lc-rs with X25519MLKEM768 first,
+# AK_TLS_PQ=off, AK_TLS_PROVIDER=ring) against Postgres verify-full and
+# db-migrate, Redis rediss:// through a segment-splitting middlebox,
+# PQC-capable, classical-only, hybrid-only and TLS 1.2-only HTTPS
+# upstreams, OpenSearch, MinIO S3, LDAPS and StartTLS, SMTP 465 and 587,
+# and a mesh push to a peer on ring. The job summary carries the
+# mode-by-peer matrix of negotiated groups.
+#
+# ADVISORY. It blocks nothing: it is not a required check, the job is
+# continue-on-error, and release-gate.yml runs the same tier in
+# dtf-advisory. It runs on pull requests that touch the tier, nightly
+# against main's image, and by hand.
+# ---------------------------------------------------------------------
+on:
+  pull_request:
+    paths:
+      - 'deploy-test/harness/tiers/tls-pqc-provider/**'
+      - 'deploy-test/profiles/tls.pqc-edge.yml'
+      - '.github/workflows/tls-pqc-advisory.yml'
+  schedule:
+    - cron: '37 6 * * *'
+  workflow_dispatch:
+    inputs:
+      backend_tag:
+        description: Backend image tag under test (default dev, main's latest image)
+        required: false
+        type: string
+        default: 'dev'
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: tls-pqc-advisory-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tls-pqc-provider:
+    name: tls-pqc-provider (advisory)
+    # Same-repo pull requests only: the tier runs the PR's own scripts.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ vars.DTF_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 40
+    continue-on-error: true
+    env:
+      BACKEND_TAG: ${{ inputs.backend_tag || 'dev' }}
+      DTF_SLOT_PIN: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate the backend tag
+        run: |
+          [[ "$BACKEND_TAG" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || { echo "::error::invalid backend tag"; exit 1; }
+
+      - name: Authenticate docker to ghcr
+        env:
+          GHCR_DOCKER_CONFIG: ${{ secrets.GHCR_DOCKER_CONFIG }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x deploy-test/harness/ghcr-docker-auth.sh
+          ./deploy-test/harness/ghcr-docker-auth.sh
+
+      - name: Run tls-pqc-provider
+        run: |
+          chmod +x deploy-test/harness/run-tiers.sh deploy-test/harness/run.sh
+          ./deploy-test/harness/run-tiers.sh \
+            --backend-image "ghcr.io/artifact-keeper/artifact-keeper-backend:${BACKEND_TAG}" tls-pqc-provider
+
+      - name: Tear down the slot
+        if: always()
+        run: ./deploy-test/harness/run.sh down --slot "${DTF_SLOT_PIN}" || true
+
+      - name: Upload tier results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tls-pqc-provider-results
+          path: deploy-test/results/
+          if-no-files-found: ignore

@@ -1,0 +1,37 @@
+# tiers/tls-pqc-provider/fixtures/backend.variant.yml (artifact-keeper#6754)
+#
+# The oracle recreates the backend (and once, peer B) with this overlay on
+# top of the manifest's profiles. Every V_* is exported by the oracle before
+# a recreate; the defaults are the profiles' own values, so a value the
+# oracle does not set leaves that setting as the stack came up.
+services:
+  backend:
+    environment:
+      AK_TLS_PROVIDER: ${V_AK_TLS_PROVIDER:-}
+      AK_TLS_PQ: ${V_AK_TLS_PQ:-}
+      DATABASE_URL: ${V_DATABASE_URL:-postgresql://registry:registry@postgres:5432/artifact_registry}
+      # The run-time CA, for every TLS client in the process: OpenSSL
+      # (native-tls) and rustls-native-certs (Redis) read SSL_CERT_FILE;
+      # reqwest's builders add CUSTOM_CA_CERT_PATH; S3, SMTP and Postgres
+      # take their own settings.
+      SSL_CERT_FILE: ${V_CA_FILE:-/etc/pki/tls/certs/ca-bundle.crt}
+      CUSTOM_CA_CERT_PATH: ${V_CA_FILE:-}
+      S3_ENDPOINT: ${V_S3_ENDPOINT:-http://minio:9000}
+      S3_CA_CERT_PATH: ${V_CA_FILE:-}
+      OPENSEARCH_URL: ${V_OPENSEARCH_URL:-http://mock-opensearch:9200}
+      NPM_PACKUMENT_CACHE_REDIS_URL: ${V_REDIS_URL:-}
+      SMTP_HOST: ${V_SMTP_HOST:-mock-smtp}
+      SMTP_PORT: ${V_SMTP_PORT:-25}
+      SMTP_TLS_MODE: ${V_SMTP_TLS_MODE:-none}
+      SMTP_TLS_CA_CERT: ${V_CA_FILE:-}
+      UPSTREAM_ALLOW_PRIVATE_IPS: "true"
+      RATE_LIMIT_ENABLED: "false"
+    logging:
+      driver: json-file
+
+  peer-backend:
+    environment:
+      # Mixed-provider mesh: B always runs the ring rollback.
+      AK_TLS_PROVIDER: ring
+      UPSTREAM_ALLOW_PRIVATE_IPS: "true"
+      RATE_LIMIT_ENABLED: "false"

@@ -1,0 +1,71 @@
+# =============================================================================
+# profiles/tls.pqc-edge.yml: a TLS edge for the TLS provider tier (#6754)
+# =============================================================================
+# Adds three services for tiers/tls-pqc-provider:
+#   tls-edge  nginx on Alpine (OpenSSL 3.5, so it can offer X25519MLKEM768)
+#             terminating TLS for every peer the backend reaches over TLS:
+#             PQC-capable, classical-only, hybrid-only and TLS 1.2-only HTTPS
+#             upstreams, OpenSearch, MinIO S3, mesh peer B, rediss://, LDAPS
+#             and SMTP 465. It logs the negotiated group and the groups the
+#             client offered per connection (fixtures/edge.nginx.conf). It has
+#             no certificate when the stack comes up: it waits for the oracle
+#             to copy in a run-time CA and leaf (no key material is committed)
+#             and only then starts nginx.
+#   redis     a plain Redis, reached only through tls-edge:6380.
+#   redis-mb  a relay standing in for a middlebox (fixtures/relay.py): it
+#             forwards the client's bytes in 256-byte segments, so a
+#             ClientHello larger than that arrives split, and it logs each
+#             ClientHello's size.
+# Nothing here is published on the host. The backend is not patched: the
+# oracle recreates it with the TLS settings (fixtures/backend.variant.yml).
+#
+# Required vars (run.sh exports them): DTF_SLOT, DTF_DIR.
+# =============================================================================
+services:
+  tls-edge:
+    image: nginx:1.29-alpine
+    container_name: ak-dtf${DTF_SLOT}-tls-edge
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "mkdir -p /tls /srv && until [ -s /tls/edge.key ]; do sleep 1; done; exec nginx -c /etc/nginx/edge.conf -g 'daemon off;'"
+    volumes:
+      - "${DTF_DIR}/harness/tiers/tls-pqc-provider/fixtures/edge.nginx.conf:/etc/nginx/edge.conf:ro"
+    security_opt:
+      - label=disable
+    networks:
+      dtf:
+        aliases:
+          - pq.dtf.test
+          - classic.dtf.test
+          - hybrid.dtf.test
+          - tls12.dtf.test
+          - search.dtf.test
+          - s3.dtf.test
+          - peer.dtf.test
+          - redis.dtf.test
+          - ldaps.dtf.test
+          - smtp.dtf.test
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: ak-dtf${DTF_SLOT}-redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [dtf]
+
+  redis-mb:
+    image: python:3.12-slim
+    container_name: ak-dtf${DTF_SLOT}-redis-mb
+    command: ["python3", "-u", "/app/relay.py"]
+    environment:
+      RELAY_LISTEN: "6390"
+      RELAY_TARGET: "tls-edge:6380"
+      RELAY_CHUNK: "256"
+    volumes:
+      - "${DTF_DIR}/harness/tiers/tls-pqc-provider/fixtures/relay.py:/app/relay.py:ro"
+    security_opt:
+      - label=disable
+    networks: [dtf]
