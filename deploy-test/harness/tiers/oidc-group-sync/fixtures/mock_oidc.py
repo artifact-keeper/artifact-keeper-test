@@ -72,6 +72,11 @@
 #   ui_groups_claim       userinfo claim name (default `groups`, as GitLab).
 #   ui_status             forced /oauth/userinfo HTTP status (default 200; set
 #                         500 to drive the userinfo-DOWN graceful-degrade case).
+#   claims                JSON object of extra id_token claims, applied over
+#                         the defaults (artifact-keeper#6505: a custom display
+#                         name claim such as {"nickname":"..."}).
+#   omit                  CSV of default id_token claims to leave out (e.g.
+#                         `name`, so a fallback can be tested honestly).
 #
 # EMISSION RULE (faithfulness): /token emits ONLY the id_token claim keys that
 # were specified. `groups_claim=groups_direct` yields `"groups_direct":[...]`
@@ -89,6 +94,11 @@
 #   POST /token                             {access_token, id_token, token_type}
 #   GET  /oauth/userinfo                     Bearer access_token -> {sub, groups}
 #   GET  /jwks                              public JWKS for the static key
+#   GET  /logout                            end_session_endpoint (RP-initiated
+#        logout, artifact-keeper#6505): answers JSON describing the request it
+#        got -- client_id, post_logout_redirect_uri, and whether id_token_hint
+#        is an id_token THIS mock signed (and its sub). Advertised on the
+#        browser-facing host, next to authorization_endpoint.
 #   GET  /__readyz                          readiness probe ("ok")
 #
 # ---------------------------------------------------------------------------
@@ -133,6 +143,12 @@ SSRF_USERINFO = os.environ.get(
     "MOCK_SSRF_USERINFO", "http://169.254.169.254/oauth/userinfo"
 )
 BASE_USERINFO = f"{ISSUER}/oauth/userinfo"
+# Browser-facing end_session_endpoint (#6505): the host the oracle reaches,
+# i.e. the authorization_endpoint's.
+END_SESSION_URL = os.environ.get(
+    "MOCK_END_SESSION_URL",
+    AUTHORIZE_URL.rsplit("/", 1)[0] + "/logout",
+)
 
 KID = "dtf-oidc-mock-key-1"
 
@@ -178,6 +194,20 @@ def rs256_sign(signing_input: bytes) -> bytes:
     m = int.from_bytes(em, "big")
     s = pow(m, RSA_D, RSA_N)
     return s.to_bytes(MODULUS_BYTES, "big")
+
+
+def id_token_signed_here(token: str):
+    """The claims of `token` when it is an RS256 token this mock signed, else
+    None. Deterministic PKCS#1 v1.5: re-signing the signing input must give
+    the same signature."""
+    try:
+        head, body, sig = token.split(".")
+        expected = b64url(rs256_sign(f"{head}.{body}".encode("ascii")))
+        if expected != sig:
+            return None
+        return json.loads(b64url_decode(body))
+    except Exception:  # noqa: BLE001 - malformed hint is simply "not ours"
+        return None
 
 
 def make_id_token(claims: dict) -> str:
@@ -249,6 +279,7 @@ def build_discovery(prefix: str) -> dict:
         "token_endpoint": f"{ISSUER}/token",
         "userinfo_endpoint": userinfo,
         "jwks_uri": f"{ISSUER}/jwks",
+        "end_session_endpoint": END_SESSION_URL,
         "response_types_supported": ["code"],
         "subject_types_supported": ["public"],
         "id_token_signing_alg_values_supported": ["RS256"],
@@ -324,7 +355,29 @@ class Handler(BaseHTTPRequestHandler):
             return self._userinfo()
         if path == "/authorize":
             return self._authorize(urllib.parse.parse_qs(parsed.query))
+        if path == "/logout":
+            return self._logout(urllib.parse.parse_qs(parsed.query))
         return self._text(404, "not found")
+
+    # ---- /logout: RP-initiated logout (#6505) ------------------------------
+    def _logout(self, q):
+        def one(name):
+            vals = q.get(name)
+            return vals[0] if vals else None
+
+        hint = one("id_token_hint")
+        hint_claims = id_token_signed_here(hint) if hint else None
+        return self._json(
+            200,
+            {
+                "logged_out": True,
+                "client_id": one("client_id"),
+                "post_logout_redirect_uri": one("post_logout_redirect_uri"),
+                "id_token_hint_present": hint is not None,
+                "id_token_hint_valid": hint_claims is not None,
+                "id_token_hint_sub": (hint_claims or {}).get("sub"),
+            },
+        )
 
     # ---- POST ------------------------------------------------------------
     def do_POST(self):
@@ -381,8 +434,19 @@ class Handler(BaseHTTPRequestHandler):
             "status": int(one("ui_status", "200")),
         }
 
+        # #6505: extra id_token claims and default claims to leave out.
+        try:
+            extra_claims = json.loads(one("claims", "{}") or "{}")
+        except ValueError:
+            extra_claims = None
+        if not isinstance(extra_claims, dict):
+            return self._text(400, "authorize: claims must be a JSON object")
+        omit = [c for c in (one("omit", "") or "").split(",") if c]
+
         code = encode_code(
             {
+                "extra_claims": extra_claims,
+                "omit": omit,
                 "nonce": nonce,
                 "sub": sub,
                 "email": email,
@@ -442,6 +506,9 @@ class Handler(BaseHTTPRequestHandler):
             "preferred_username": sub,
             "name": sub,
         }
+        for name in payload.get("omit", []):
+            claims.pop(name, None)
+        claims.update(payload.get("extra_claims", {}))
         # Emit only the specified id_token group claim keys (fidelity: an
         # unspecified `groups` stays ABSENT). Fall back to the legacy bare
         # `groups` field for any caller that predates claims_spec.
