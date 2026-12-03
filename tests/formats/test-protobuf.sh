@@ -97,4 +97,48 @@ else
   fail "GET /api/v1/repositories/${REPO_KEY}/artifacts returned error"
 fi
 
+# ---------------------------------------------------------------------------
+# A label stops naming a deleted commit (artifact-keeper#6606).
+#
+# The upload above labelled its commit `main` in the module's `_labels`
+# document. Deleting the commit used to leave that label in place, so
+# GetLabels kept advertising a commit whose fetch answered 404.
+# ---------------------------------------------------------------------------
+
+LABELS_URL="${BASE_URL}/proto/${REPO_KEY}/buf.registry.module.v1.LabelService/GetLabels"
+LABELS_BODY='{"labelRefs":[{"owner":"acme","module":"billing","label":"main"}]}'
+
+main_label_commit() {
+  curl -sf $CURL_TIMEOUT -X POST "$LABELS_URL" \
+    -H "$(format_auth_header)" \
+    -H "Content-Type: application/json" \
+    -d "$LABELS_BODY" 2>/dev/null \
+    | jq -r '[.labels[]? | select(.name == "main") | .commitId] | first // empty' 2>/dev/null
+}
+
+begin_test "Label main names the uploaded commit"
+LABEL_BEFORE=$(main_label_commit) || LABEL_BEFORE=""
+if [ -z "${COMMIT1:-}" ]; then
+  infra_fail "the upload returned no commit digest"
+elif [ "$LABEL_BEFORE" = "$COMMIT1" ]; then
+  pass
+else
+  infra_fail "GetLabels main=${LABEL_BEFORE:-<none>} before the delete, expected ${COMMIT1}"
+fi
+
+begin_test "Delete the labelled commit"
+if [ -n "${COMMIT1:-}" ] && api_delete "/api/v1/repositories/${REPO_KEY}/artifacts/modules/acme/billing/commits/${COMMIT1}" > /dev/null 2>&1; then
+  pass
+else
+  fail "DELETE of commit ${COMMIT1:-<none>} failed"
+fi
+
+begin_test "GetLabels no longer names the deleted commit (artifact-keeper#6606)"
+LABEL_AFTER=$(main_label_commit) || LABEL_AFTER=""
+if [ -z "$LABEL_AFTER" ]; then
+  pass
+else
+  fail "label main still names deleted commit ${LABEL_AFTER} (artifact-keeper#6606)"
+fi
+
 end_suite
