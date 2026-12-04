@@ -338,7 +338,9 @@ fi
 
 begin_test "FIX #5152: bytes the upstream republishes under 1.9 are refused and the grant stays on the old digest"
 DCT2=$(curl -s --max-time 10 "${MOCK}/__republish/maven2/${CT_PATH}" || true)
-psql_q "DELETE FROM proxy_cache_artifacts WHERE repository_id = '$(repo_id "$SCAN")' AND path LIKE '%commons-text-1.9.jar%'" >/dev/null
+req POST "${BASE_URL}/api/v1/repositories/${SCAN}/cache/invalidate?path=${CT_PATH}.sha1"
+req POST "${BASE_URL}/api/v1/repositories/${SCAN}/cache/invalidate?path=${CT_PATH}"
+evicted=$(jb '.invalidated // empty')
 pull "$SCAN" "$CT_PATH" "$REQ_TOK"
 st_new="$ST"
 row_new=$(scan_row "$SCAN" "$DCT2"); row_old=$(scan_row "$SCAN" "$DCT")
@@ -346,7 +348,7 @@ if [ -n "$DCT2" ] && [ "$DCT2" != "$DCT" ] && [ "$st_new" = "403" ] \
    && [ "$row_new" = "pending|blocked" ] && [ "$row_old" = "approved|blocked" ]; then
   pass
 else
-  fail "republished ${DCT2:0:12} HTTP ${st_new}; new row '${row_new}', granted row '${row_old}'"
+  fail "republished ${DCT2:0:12} (cache evicted: ${evicted:-no}) HTTP ${st_new}; new row '${row_new}', granted row '${row_old}'"
 fi
 
 # ---------------------------------------------------------------------------
