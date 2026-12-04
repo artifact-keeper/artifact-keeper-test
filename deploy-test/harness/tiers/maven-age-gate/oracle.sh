@@ -290,6 +290,24 @@ assert_round() {
 metadata_round "$REPO" bulk r1
 assert_round "Remote" r1
 
+# #6786: one listing pass dates at most 64 POMs (the newest, 2.0.0 among them)
+# and a checksum request dates none. The versions it did not try to date are
+# withheld, but must not be queued as reviews with no publish time.
+# assert_reviews WHERE REPO GA: the review checks after a listing round
+assert_reviews() {
+  local where="$1" repo="$2" ga="$3" n
+  begin_test "FIX #6786: ${where}: no pending review for the ${ga} versions the listing did not date"
+  n="$(psql_q "SELECT count(*) FROM age_gate_reviews r JOIN repositories x ON x.id = r.repository_id WHERE x.key='${repo}' AND r.package_name='com.example.agegate:${ga}' AND r.status='pending' AND r.upstream_published_at IS NULL")"
+  if [ "${n:-x}" = "0" ]; then pass
+  else fail "#6786: ${where}: ${n:-unreadable} pending reviews with no publish time for ${ga} versions past the probe budget (the listing showed ${R_N1} of 151)"; fi
+
+  begin_test "CONTROL #6786: ${where}: the young ${ga} ${YOUNG}, dated by the listing, has one dated pending review"
+  n="$(psql_q "SELECT count(*) FROM age_gate_reviews r JOIN repositories x ON x.id = r.repository_id WHERE x.key='${repo}' AND r.package_name='com.example.agegate:${ga}' AND r.package_version='${YOUNG}' AND r.status='pending' AND r.upstream_published_at IS NOT NULL")"
+  if [ "${n:-x}" = "1" ]; then pass
+  else fail "${where}: ${n:-unreadable} dated pending reviews for ${ga} ${YOUNG}"; fi
+}
+assert_reviews "Remote" "$REPO" bulk
+
 # The memo is short-lived (15 s): the next listing after it continues dating.
 sleep 16
 metadata_round "$REPO" bulk r2
@@ -313,12 +331,13 @@ else fail "create remote ${s1}, virtual ${s2}, member ${s3}, age-gate ${s4}" "${
 
 metadata_round "$PVREPO" vbulk v1
 assert_round "Virtual" v1
+assert_reviews "Virtual member" "$PREPO" vbulk
 
 # ---------------------------------------------------------------------------
 # An approved review lets the young version through
 # ---------------------------------------------------------------------------
 begin_test "FIX #4702: once its review is approved the young jar downloads with the upstream bytes"
-rv="$(psql_q "SELECT r.id FROM age_gate_reviews r JOIN repositories x ON x.id = r.repository_id WHERE x.key='${REPO}' AND r.package_version='${YOUNG}' LIMIT 1")"
+rv="$(psql_q "SELECT r.id FROM age_gate_reviews r JOIN repositories x ON x.id = r.repository_id WHERE x.key='${REPO}' AND r.package_name='${PKG}' AND r.package_version='${YOUNG}' LIMIT 1")"
 if [ -z "$rv" ]; then
   fail "#4702: no review to approve for ${YOUNG}"
 else

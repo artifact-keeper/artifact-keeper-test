@@ -74,12 +74,22 @@
 #             matching .sha1, and 200 with both prefixes through the Virtual.
 #   (CONTROL) the parseable widget metadata stays 200 on both.
 #
+# #6786 (part of #6599): the review queue while a GA is being dated. After the
+# first bulk round on the Remote, and the first vbulk round through the Virtual
+# (reviews land on its gated member):
+#   (FIX)     no pending review with no publish time for the versions the
+#             listing did not date (past the 64-POM budget; a checksum
+#             request dates none). RED on main: each of them, 87 per GA, was
+#             queued as a pending review with upstream_published_at NULL.
+#   (CONTROL) the young 2.0.0, which the pass does date, has exactly one
+#             pending review carrying its publish time.
+#
 # The age gate has no record-only mode (that is the scan policy's
 # `record_only`); the sanctioned way to let a young version through is an
 # approved review, which this tier exercises instead.
 #
 # RATE_LIMIT_ENABLED=false: admin login + setup + a few dozen GETs back to back.
-COVERS="6284 6345 6382"
+COVERS="6284 6345 6382 6786"
 PROFILES="storage.filesystem upstreams.mock-maven-agegate"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
