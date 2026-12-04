@@ -3465,7 +3465,7 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 71 legs plus dtf-advisory's 17 (artifact-keeper-test#856; recounted
+      # 71 legs plus dtf-advisory's 16 (artifact-keeper-test#856; recounted
       # for artifact-keeper#6754).
       max-parallel: 30
       matrix:
