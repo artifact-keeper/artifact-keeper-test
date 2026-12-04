@@ -36,10 +36,17 @@
 #     recomputed on acknowledge. RED on 1.10.0 (7 vs 6; the score stays at 7
 #     after the acknowledge), GREEN on 1.11.0 and later.
 #
+#   #6604 (1.13.0)
+#   (CONTROL) deleting the artifact drops its findings from the repository
+#     score (#4336, #6322).
+#   (FIX) restoring it from the trash recalculates the score, so its findings
+#     count again. RED on main before the fix (the score stays at 0).
+#
 # NOT GATED: "a CVE a later rescan no longer reports is fixed" (needs a rescan
 # whose Grype answer changes); the artifact view's per-artifact counts.
 #
 # RATE_LIMIT_ENABLED=false.
 PROFILES="storage.filesystem upstreams.mock-osv"
+COVERS="4338 6604"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
