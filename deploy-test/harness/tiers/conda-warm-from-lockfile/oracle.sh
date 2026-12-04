@@ -22,8 +22,10 @@
 #   R2        a second Remote -> the same upstream, warmed directly from the
 #             2k lock pinned at the upstream's own URLs, with a backend
 #             restart mid-warm (resume)
-#   R3        a third Remote -> the same upstream, used by #6488's slow-body
-#             case (a warm deadline must stop the upstream body)
+#   R7        a fresh Remote -> the same upstream with nothing cached, used by
+#             #6488's slow-body case (a warm deadline must stop the upstream
+#             body). Not R3: the cold-fleet control fills R3 with every
+#             package, so a warm there finds the slow file cached.
 #   F         hosted: the stored environments, and the #4187 50-name upload
 #             that micromamba installs
 # =============================================================================
@@ -461,9 +463,13 @@ fi
 # =============================================================================
 # FIX #6488: a body stopped at the item deadline, with its bytes still counted
 # =============================================================================
-# R3's one-package lock pins a file the mock trickles after its first byte.
+# R7's one-package lock pins a file the mock trickles after its first byte.
 # CONDA_WARM_ITEM_TIMEOUT_SECS=10 (conda.warm-fast.yml) cuts each attempt short.
-bash "$GEN" locks --channel "$CH" --sizes 1 --channel-url "${BASE_URL}/conda/${R3}" \
+# R7 is created here, empty: the cold-fleet control already cached every
+# package in R3, so a warm there would answer `cached` without a fetch.
+R7="cw-r7-${SUF}"
+create "$R7" "$(jq -nc --arg u "${UPSTREAM}/" '{repo_type:"remote",upstream_url:$u}')"
+bash "$GEN" locks --channel "$CH" --sizes 1 --channel-url "${BASE_URL}/conda/${R7}" \
   --out "$W/locks-slow" >/dev/null 2>&1 || true
 SLOW_REL="$(cut -f1 "$W/locks-slow/env-1/urls.tsv" 2>/dev/null | head -1 | awk -F/ '{print $(NF-1)"/"$NF}')"
 ENV_SLOW="$(ingest ing8 "$W/locks-slow/env-1/pixi.lock" env-1-slow)"
@@ -471,9 +477,9 @@ ENV_SLOW="$(ingest ing8 "$W/locks-slow/env-1/pixi.lock" env-1-slow)"
 begin_test "FIX #6488: a timed-out warm stops its upstream body instead of draining it, and counts the bytes it did fetch"
 mock_reset
 mock_slow "$SLOW_REL" 60000
-jpost warm8 "/api/v1/conda/${R3}/warm" "{\"environmentId\":\"${ENV_SLOW}\"}"
+jpost warm8 "/api/v1/conda/${R7}/warm" "{\"environmentId\":\"${ENV_SLOW}\"}"
 JOB8="$(json_of warm8 .id)"
-[ -n "$JOB8" ] && wait_job job8 "$R3" "$JOB8" 120
+[ -n "$JOB8" ] && wait_job job8 "$R7" "$JOB8" 120
 up8=$(mock_packages)
 max8=$(mock_max_in_flight)
 sleep 2
