@@ -8,6 +8,7 @@
 #   4. Validate SimpleStreams images.json (products:1.0 catalog)
 #   5. Download and verify an image file
 #   6. Delete an image and verify catalog update
+#   7. The delete writes an ARTIFACT_DELETED audit row (artifact-keeper#6606)
 
 source "$(dirname "$0")/../lib/common.sh"
 
@@ -16,6 +17,10 @@ auth_admin
 setup_workdir
 
 REPO_KEY="test-incus-${RUN_ID}"
+# Coarse floor for the audit query below: the runner's clock moved back a
+# minute so clock skew against the server's created_at cannot hide a row.
+AUDIT_FLOOR_ISO=$(date -u -d "@$(( $(date +%s) - 60 ))" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
+  || date -u +%Y-%m-%dT%H:%M:%SZ)
 
 # -----------------------------------------------------------------------
 # Create repository
@@ -197,6 +202,38 @@ else
       fail "deleted image still present in catalog"
     fi
   fi
+fi
+
+# -----------------------------------------------------------------------
+# The delete runs the per-artifact delete steps (artifact-keeper#6606).
+#
+# The native Incus delete used to flip `is_deleted` with a raw UPDATE and
+# stop: no ARTIFACT_DELETED audit row, no peer delete task, no
+# artifact.deleted event, no search delete. The audit row is the observable
+# one. It is scoped to this run's repository through details.repository_id,
+# so parallel suites deleting their own artifacts cannot satisfy it.
+# -----------------------------------------------------------------------
+begin_test "Delete is audited as ARTIFACT_DELETED (artifact-keeper#6606)"
+REPO_ID=$(api_get "/api/v1/repositories/${REPO_KEY}" 2>/dev/null | jq -r '.id // empty' 2>/dev/null) || REPO_ID=""
+
+incus_delete_audited() {
+  local n
+  n=$(curl -s $CURL_TIMEOUT -H "$(auth_header)" \
+    "${BASE_URL}/api/v1/admin/audit?action=ARTIFACT_DELETED&resource_type=artifact&from=${AUDIT_FLOOR_ISO}&per_page=200" 2>/dev/null \
+    | jq -r --arg repo "$REPO_ID" \
+      '[.items[]? | select(.details.repository_id == $repo and ((.details.path // "") | endswith("incus.tar.gz")))] | length' \
+      2>/dev/null) || n=0
+  [ "${n:-0}" -gt 0 ]
+}
+
+if [ -z "$REPO_ID" ]; then
+  infra_fail "could not read the id of repository ${REPO_KEY}"
+elif [ "$del_status" != "204" ] && [ "$del_status" != "200" ]; then
+  fail "the delete itself failed (${del_status}), nothing to audit"
+elif wait_until "ARTIFACT_DELETED audit row for the deleted image" 20 incus_delete_audited; then
+  pass
+else
+  fail "no ARTIFACT_DELETED audit row for the deleted Incus image (artifact-keeper#6606)"
 fi
 
 end_suite
