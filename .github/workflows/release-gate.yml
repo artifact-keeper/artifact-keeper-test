@@ -4356,10 +4356,15 @@ jobs:
           # about a minute with the pip install).
           # A Debian Virtual builds its index from its Local members
           # (artifact-keeper#6548, fixed by #6557; debian-virtual-local-index).
+          # A Helm chart in an Artifactory `helmoci` repository migrates into
+          # a helm_oci repository, served over the OCI API and to
+          # `helm pull oci://` byte for byte (artifact-keeper#5264, fixed by
+          # #5339; migration-helm-oci; upstreams.mock-artifactory-helmoci +
+          # client.helm, under a minute).
           # Red on main before the fixes, NOT ON THIS LINE on a 1.12.x
           # candidate. Local containers only, so required.
           - group: fixes-1.13.0-contrib-formats
-            tiers: conda-migration-subdir-path vscode-hosted-gallery-flags conan-search-reference debian-virtual-local-index
+            tiers: conda-migration-subdir-path vscode-hosted-gallery-flags conan-search-reference debian-virtual-local-index migration-helm-oci
           # 1.13.0 (artifact-keeper#4184, fixtures #4187): POST
           # /api/v1/conda/{repo}/warm fills a Remote's proxy cache from an
           # ingested 1k lockfile (deploy-test/fixtures/conda/gen-channel.sh,
