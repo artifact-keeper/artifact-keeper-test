@@ -3465,7 +3465,7 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 71 legs plus dtf-advisory's 17 (artifact-keeper-test#856; recounted
+      # 71 legs plus dtf-advisory's 16 (artifact-keeper-test#856; recounted
       # for artifact-keeper#6754).
       max-parallel: 30
       matrix:
@@ -3586,7 +3586,13 @@ jobs:
           # the s3 leg waits out the 5-minute fresh-ghost guard (~5.5 min).
           # regressions-authz and regressions-data are the 1.7.x-1.10.x
           # authz, credential-scoping, ledger, quota and curation regressions;
-          # sso-ldap stands up OpenLDAP and the mock OIDC IdPs.
+          # sso-ldap stands up OpenLDAP and the mock OIDC IdPs. Since
+          # 1.13.0 it also carries the OIDC display name taken from the
+          # configured claim (#6707) and sign-out ending the IdP session
+          # through its end_session_endpoint (#6713) (artifact-keeper#6505,
+          # oidc-display-name-and-logout; filesystem + sso.oidc, under a
+          # minute), red on main before the fixes, NOT ON THIS LINE on a
+          # 1.12.x candidate.
           - group: storage-integrity
             tiers: storage-integrity storage-integrity-s3
           - group: regressions-authz
@@ -3594,7 +3600,7 @@ jobs:
           - group: regressions-data
             tiers: ledger-triggers-authoritative quota-admission-o1 virtual-usage rpm-p3-curation inline-scan-hosted-gate-2954 openapi-signing-tags
           - group: sso-ldap
-            tiers: ldaps oidc-group-sync oidc-env-config
+            tiers: ldaps oidc-group-sync oidc-env-config oidc-display-name-and-logout
           # P2-P9 coverage (artifact-keeper-test#504-#570): the 1.11.0 feature
           # and fix surface the 1.11.x coverage audit found ungated, plus the
           # 1.11.1/1.11.2 facets it named. Each tier is green on the first
@@ -4192,9 +4198,15 @@ jobs:
           # memory cap traps inside the call, a guest that spins is stopped by
           # fuel, and the runtime keeps serving (wasm-plugin-execution;
           # filesystem + plugins.example-signed; under a minute). Red on main
-          # before the fix, NOT ON THIS LINE on a 1.12.x candidate. Required.
+          # before the fix, NOT ON THIS LINE on a 1.12.x candidate. A plugin
+          # installed through one replica is served by the other two (each
+          # with its own, non-persistent PLUGINS_DIR), disable and enable
+          # reach them, and restarts neither lose it nor set it to error for
+          # all (artifact-keeper#6639, wasm-plugin-replicas; filesystem, three
+          # replicas, about a minute), red on main before #6720, NOT ON THIS
+          # LINE on a 1.12.x candidate. Required.
           - group: security-1.13.0-plugins
-            tiers: wasm-plugin-execution
+            tiers: wasm-plugin-execution wasm-plugin-replicas
           # 1.13.0 (artifact-keeper#5651, #5656, #5601): the health monitor
           # records a MinIO outage, a scanner-adapter outage and a Postgres
           # restart, and /readyz answers within 2.5 s with Postgres paused
@@ -4688,13 +4700,6 @@ jobs:
           # dtf-gate's fixes-1.13.0-robustness.
           - group: lifecycle-1.13.0-lc3-pending
             tiers: lifecycle-oci-held-child gradle-delete-stored-metadata
-          # 1.13.0 (artifact-keeper#6505): the OIDC display name comes from
-          # the configured claim (#6707, merged) and sign-out ends the IdP
-          # session through its end_session_endpoint (#6713). Filesystem +
-          # sso.oidc, under a minute. Advisory until #6713 merges, then the
-          # tier moves next to oidc-group-sync in dtf-gate's sso-ldap.
-          - group: sso-1.13.0-6505-pending
-            tiers: oidc-display-name-and-logout
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a
@@ -4704,15 +4709,6 @@ jobs:
           # the linked OpenSSL rather than the backend's settings.
           - group: tls-pqc-1.13.0
             tiers: tls-pqc-provider
-          # 1.13.0 (artifact-keeper#6639): a WASM plugin installed through
-          # one replica is served by the other two (each with its own,
-          # non-persistent PLUGINS_DIR), disable and enable reach them, and
-          # restarts neither lose it nor set it to error for all. Filesystem,
-          # three replicas, about a minute. Advisory until #6720 merges, then
-          # the tier moves next to wasm-plugin-execution in dtf-gate's
-          # security-1.13.0-plugins.
-          - group: plugins-1.13.0-6639-pending
-            tiers: wasm-plugin-replicas
           # 1.13.0 conda at large-environment scale (artifact-keeper#4172).
           # conda-package-http (#4183): keep-alive and HTTP/2 through Caddy,
           # Content-Length, and Range/Accept-Ranges on the package route (the
