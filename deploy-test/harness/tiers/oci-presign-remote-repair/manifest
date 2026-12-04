@@ -38,7 +38,9 @@
 #
 # Red: ghcr.io/artifact-keeper/artifact-keeper-backend:main before #6558 (the
 # object stays corrupt and the followed redirect serves the corrupt bytes).
-# Green: main + artifact-keeper#6558.
+# Green: main + artifact-keeper#6558 (merged as a837fb04).
+# Required in dtf-gate's fixes-1.13.0-robustness; NOT ON THIS LINE on a
+# 1.12.x candidate, whose suite has no manifest for this tier.
 #
 # RATE_LIMIT_ENABLED=false: RATE_LIMIT_PRESIGN_PER_MIN is not under test.
 # UPSTREAM_ALLOW_PRIVATE_IPS=true: the mock upstream is on a private subnet.
