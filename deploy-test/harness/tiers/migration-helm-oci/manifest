@@ -33,9 +33,9 @@
 #             RED on main: no destination repository is created, so every
 #             OCI read is 404 and helm pull fails.
 #
-# Not in a gate group until artifact-keeper#5339 merges (every FIX case is red
-# on main before that). Then add it to dtf-gate's fixes-1.13.0-contrib-formats.
-# Until then it runs on its own with `run.sh migration-helm-oci`.
+# Required in dtf-gate's fixes-1.13.0-contrib-formats since artifact-keeper#5339
+# merged (f7172ee7). Red on main before that; NOT ON THIS LINE on a 1.12.x
+# candidate, whose suite has no manifest for this tier.
 COVERS="5264"
 PROFILES="storage.filesystem upstreams.mock-artifactory-helmoci client.helm"
 ORACLE="oracle.sh"
