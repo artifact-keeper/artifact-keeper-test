@@ -1,0 +1,35 @@
+# DTF tier manifest: tls-pqc-provider  (artifact-keeper#6754, A2 of #6728)
+# Profile-set: MinIO S3 storage, the mock OpenSearch and SMTP servers,
+# OpenLDAP, peer B, and a TLS edge with Redis and a segment-splitting relay
+# (profiles/tls.pqc-edge.yml). ADVISORY: runs in release-gate dtf-advisory and
+# in tls-pqc-advisory.yml; it never gates a release.
+#
+# 1.13.0 makes aws-lc-rs with X25519MLKEM768 first the default rustls provider
+# (#6731), with AK_TLS_PQ=off and AK_TLS_PROVIDER=ring as rollbacks. The
+# oracle mints a CA at run time, puts every peer behind TLS, and runs every TLS
+# path once per mode (default, pq-off, ring; the issue's "aws-lc-rs" mode IS
+# the default since #6731), recreating the backend between modes:
+#   rustls path    Redis rediss:// through a relay that splits each client
+#                  write into 256-byte segments (the middlebox stand-in): the
+#                  hybrid is offered and negotiated only under default, and
+#                  the split hybrid ClientHello still completes
+#   sqlx           Postgres sslmode=verify-full and `artifact-keeper
+#                  db-migrate` over it, in every mode (sqlx keeps ring)
+#   native-tls     PQC-capable, classical-only, hybrid-only and TLS 1.2-only
+#                  HTTPS upstreams through the backend's reqwest client;
+#                  OpenSearch, MinIO S3, LDAPS, LDAP StartTLS, SMTP 465 and 587,
+#                  and a mesh push to peer B, which runs the ring rollback
+#   signals        the startup log line and ak_tls_crypto_provider_info name
+#                  the mode (what the Rocky canary asserts, see
+#                  scripts/ci/assert-tls-crypto-provider.sh in artifact-keeper)
+# The native-tls groups follow the linked OpenSSL in every mode; the tier
+# records them (a results matrix in the JUnit directory and the job summary)
+# and asserts only that every reachable peer is reached and that a hybrid-only
+# peer is reached exactly when the hybrid was offered.
+#
+# Wall clock: about 3 minutes on a hosted runner (four backend recreates;
+# 2m33s measured on the first green run).
+PROFILES="storage.s3 search.mock-opensearch mail.mock-smtp sso.ldap peer.second-instance tls.pqc-edge"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
