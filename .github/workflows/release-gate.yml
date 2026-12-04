@@ -4699,6 +4699,15 @@ jobs:
           # the linked OpenSSL rather than the backend's settings.
           - group: tls-pqc-1.13.0
             tiers: tls-pqc-provider
+          # 1.13.0 (artifact-keeper#6639): a WASM plugin installed through
+          # one replica is served by the other two (each with its own,
+          # non-persistent PLUGINS_DIR), disable and enable reach them, and
+          # restarts neither lose it nor set it to error for all. Filesystem,
+          # three replicas, about a minute. Advisory until #6720 merges, then
+          # the tier moves next to wasm-plugin-execution in dtf-gate's
+          # security-1.13.0-plugins.
+          - group: plugins-1.13.0-6639-pending
+            tiers: wasm-plugin-replicas
           # 1.13.0 conda at large-environment scale (artifact-keeper#4172).
           # conda-package-http (#4183): keep-alive and HTTP/2 through Caddy,
           # Content-Length, and Range/Accept-Ranges on the package route (the

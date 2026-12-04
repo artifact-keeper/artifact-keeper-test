@@ -1,0 +1,55 @@
+# DTF tier manifest: wasm-plugin-replicas  (artifact-keeper#6639)
+# Profile-set: filesystem + plugins.example-signed + topology.three-replica-cold
+# + plugins.replica-local-dir: three replicas on one database. `backend` keeps
+# /data/plugins on the shared volume; backend-b and backend-c each have their
+# own tmpfs PLUGINS_DIR, empty at start and after every restart (pods without
+# persistent disk).
+#
+# THE BUG (#6639)
+# Installing a plugin copied its module to the installing replica's
+# PLUGINS_DIR and registered it in that process only. Other replicas loaded
+# plugins only at startup, and a replica that could not read the file set the
+# shared plugins.status to `error`, after which no replica, including the one
+# that installed it, loaded the plugin again.
+#
+# THE FIX
+# The module is stored in the database (plugin_modules, checked by sha256),
+# PLUGINS_DIR is a local cache, every plugin change is published to every
+# replica (ak_plugin_changed_v1) which reconciles its registry, and a replica
+# that cannot load a plugin no longer changes its shared status.
+#
+# THE FIXTURE
+# ../wasm-plugin-execution/fixtures/unity-format-plugin.zip (the signed Unity
+# format handler; see that tier's manifest). "Serves" below means: POST
+# /api/v1/formats/unity/test with a gzip Demo-4.5.6.unitypackage, sent inside
+# the replica's container to 127.0.0.1, answers metadata.version 4.5.6, which
+# only the guest's parse-metadata produces. A replica without the plugin
+# answers parse_error "No plugin registered for format 'unity'".
+#
+# THE CASES
+#   CONTROL  the same ZIP without plugin.wasm.sig is refused (4xx naming the
+#            signature) under the shipped PLUGINS_REQUIRE_SIGNED=true, and
+#            nothing is installed.
+#   CONTROL  the ZIP installs through `backend`, which serves it; status active.
+#   FIX      backend-b and backend-c serve it without a restart.
+#   FIX      a disable through `backend` stops b and c serving it; an enable
+#            through `backend` brings it back on both.
+#   FIX      backend-b restarted with an empty PLUGINS_DIR serves it, and the
+#            shared status is still `active`.
+#   FIX      after all three replicas restart, all three serve it and the
+#            status is still `active`.
+#   FIX      the stored module's bytes are replaced by another valid component
+#            with the recorded sha256 kept: backend-b, restarted with an empty
+#            PLUGINS_DIR, refuses it (logs "does not match its sha256") and
+#            does not serve the plugin; the status stays `active`.
+#
+# RED (ghcr.io/artifact-keeper/artifact-keeper-backend:main before the fix):
+# b and c never serve the plugin; restarting b sets the status to `error`, and
+# after that no replica serves it; there is no stored module to tamper with.
+# GREEN with the fix: all pass.
+#
+# RATE_LIMIT_ENABLED=false: one admin login, a few dozen API calls.
+PROFILES="storage.filesystem plugins.example-signed topology.three-replica-cold plugins.replica-local-dir"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+COVERS="6639"
