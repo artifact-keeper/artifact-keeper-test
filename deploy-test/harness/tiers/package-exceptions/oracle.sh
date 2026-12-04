@@ -74,7 +74,7 @@ req() {
 }
 jb() { jq -r "$@" "$BODY" 2>/dev/null || true; }
 snippet() { head -c 240 "$BODY" | tr -c '[:print:]' '.'; }
-hdr() { grep -i "^$1:" "$HDRS" 2>/dev/null | head -1 | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r'; }
+hdr() { grep -i "^$1:" "$HDRS" 2>/dev/null | head -1 | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r' || true; }
 body_sha() { shasum -a 256 "$BODY" 2>/dev/null | cut -d' ' -f1; }
 repo_id() { psql_q "SELECT id FROM repositories WHERE key='$1'"; }
 # qparam URL NAME -> the decoded query parameter
