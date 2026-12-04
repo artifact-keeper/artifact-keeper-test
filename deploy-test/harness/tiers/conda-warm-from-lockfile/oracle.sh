@@ -447,7 +447,8 @@ JOB6B="$(json_of warm6b .id)"
 [ -n "$JOB6B" ] && wait_job job6b "$R5" "$JOB6B" 120
 up6b=$(mock_packages)
 evict6="$(jq -r '[.problems[]? | select(.status == "checksum_mismatch") | .detail] | join(" | ")' "$W/job6.body" 2>/dev/null)"
-case "$evict6" in *"removed from the cache"*|*"next lookup"*) evict6_ok=1 ;; *) evict6_ok=0 ;; esac
+# "not removed from the cache" also contains "removed from the cache": reject it first.
+case "$evict6" in *"not removed"*) evict6_ok=0 ;; *"removed from the cache"*) evict6_ok=1 ;; *) evict6_ok=0 ;; esac
 if [ "$(cnt job6 checksum_mismatch)" = 1 ] && [ "$(cnt job6 fetched)" = 49 ] && [ "$up6" = 50 ] \
    && [ "$(cnt job6b checksum_mismatch)" = 1 ] && [ "$(cnt job6b cached)" = 49 ] && [ "$up6b" = 1 ] \
    && [ "$evict6_ok" = 1 ]; then
