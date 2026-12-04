@@ -216,4 +216,44 @@ eq "score.acknowledged_count" "$(j score .acknowledged_count)" "$E_ACK"
 eq "dashboard.total_findings" "$(j dash .total_findings)" "$E_OPEN"
 finish_case "repository score stale after acknowledge"
 
+# -----------------------------------------------------------------------------
+# #6604: a trashed artifact is left out of the repository score (#6322), and a
+# delete recalculates it (#4336). A restore from the trash must recalculate it
+# too, so the restored artifact's findings count again.
+# score_total: GET the repository score's total_findings now.
+score_total(){
+  api GET "/api/v1/repositories/${REPO}/security" >/dev/null
+  abody | jq -r '.score.total_findings // empty' 2>/dev/null || true
+}
+# wait_score <want>: poll the score until total_findings is <want> (30 s).
+wait_score(){
+  local _ got=""
+  for _ in $(seq 1 30); do
+    got="$(score_total)"
+    [ "$got" = "$1" ] && break
+    sleep 1
+  done
+  printf '%s' "$got"
+}
+PRE_DELETE="$(score_total)"
+
+begin_test "CONTROL #6604: deleting the artifact takes its findings out of the repository score"
+reset_case
+code="$(api DELETE "/api/v1/repositories/${REPO}/artifacts/app/requirements.txt")"
+after_delete="$(wait_score 0)"
+note "score.total_findings before ${PRE_DELETE}; delete -> ${code}; after ${after_delete}"
+[[ "$code" =~ ^20[04]$ ]] || fail_g "delete -> ${code}"
+[ -n "$PRE_DELETE" ] && [ "$PRE_DELETE" != "0" ] || fail_g "the score held no findings before the delete (${PRE_DELETE:-none}); the restore case would be hollow"
+eq "score.total_findings after the delete" "$after_delete" "0"
+finish_case "delete did not refresh the repository score"
+
+begin_test "FIX #6604: restoring the artifact from the trash recalculates the repository score"
+reset_case
+code="$(api POST "/api/v1/admin/trash/${A}/restore")"
+after_restore="$(wait_score "$PRE_DELETE")"
+note "restore -> ${code}; score.total_findings ${after_restore}, expected ${PRE_DELETE}"
+[ "$code" = "200" ] || fail_g "restore -> ${code}: $(abody | head -c 200)"
+eq "score.total_findings after the restore" "$after_restore" "$PRE_DELETE"
+finish_case "restore did not refresh the repository score"
+
 end_suite
