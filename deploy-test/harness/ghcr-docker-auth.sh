@@ -21,13 +21,18 @@
 #                       scripts/clean-install-smoke.sh,
 #                       tests/release-gate/chart-upgrade-smoke.sh).
 #   GH_ACTOR, GH_TOKEN  fallback `docker login` with the workflow token
-#                       (public images only).
+#                       (public images only), retried through a ghcr.io
+#                       blip by lib/registry_retry.sh.
+#   REGISTRY_RETRY_DELAYS  see lib/registry_retry.sh (default "5 15").
 #
 # SECURITY: the secret value is never echoed or logged. It is decoded
 # straight to ~/.docker/config.json with 0600 permissions, and the file
 # is removed again if validation fails.
 
 set -euo pipefail
+
+# shellcheck source=lib/registry_retry.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/registry_retry.sh"
 
 DOCKER_CONFIG_FILE="${HOME}/.docker/config.json"
 
@@ -55,8 +60,16 @@ if [ -n "${GHCR_DOCKER_CONFIG:-}" ]; then
   fi
   echo "Installed GHCR_DOCKER_CONFIG as docker config"
 elif [ -n "${GH_TOKEN:-}" ]; then
-  echo "${GH_TOKEN}" | docker login ghcr.io \
-    -u "${GH_ACTOR:-github-actions}" --password-stdin
+  ghcr_login() {
+    printf '%s\n' "${GH_TOKEN}" | docker login ghcr.io \
+      -u "${GH_ACTOR:-github-actions}" --password-stdin
+  }
+  if ! registry_retry "docker login ghcr.io" ghcr_login; then
+    echo "::error title=ghcr.io login failed::docker login ghcr.io failed" \
+      "on every attempt. This is an INFRA failure (registry or network)," \
+      "not a verdict on the candidate: re-run the job." >&2
+    exit 1
+  fi
   echo "Logged in to ghcr.io with the workflow token (public images only)"
 else
   echo "WARN: neither GHCR_DOCKER_CONFIG nor GH_TOKEN is set;" \

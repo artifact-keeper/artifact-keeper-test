@@ -32,6 +32,7 @@ H="$WORK/dt/harness"
 mkdir -p "$H/lib" "$WORK/bin"
 cp "$ROOT/deploy-test/harness/run-tiers.sh" "$H/run-tiers.sh"
 cp "$ROOT/deploy-test/harness/lib/exit_codes.sh" "$H/lib/exit_codes.sh"
+cp "$ROOT/deploy-test/harness/lib/registry_retry.sh" "$H/lib/registry_retry.sh"
 # Stub run.sh: a tier named rc<N>-<anything> exits N.
 cat > "$H/run.sh" <<'EOF'
 #!/usr/bin/env bash
