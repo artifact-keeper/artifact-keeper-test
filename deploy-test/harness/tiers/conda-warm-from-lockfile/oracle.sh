@@ -486,10 +486,16 @@ sleep 2
 inflight8=$(mock_in_flight)
 bytes8="$(json_of job8 .bytesFetched)"
 detail8="$(jq -r '[.problems[]? | select(.status == "failed") | .detail] | join(" | ")' "$W/job8.body" 2>/dev/null)"
+# A job whose items all failed still ends `completed` (only a spent budget,
+# a cancel or a runner that gave up end it otherwise); the item is `failed`.
+# Each attempt must make its own upstream GET (main's retries join the first,
+# still-draining body: 1 GET) and nothing may be left open after the job.
+# max in flight is reported, not asserted: the mock notices a closed socket
+# only on its next 100 ms poll, so a retry claimed at once can overlap the
+# body the backend already dropped.
 if [ -n "$ENV_SLOW" ] && [ -n "$SLOW_REL" ] && [ "$(code_of warm8)" = 202 ] \
-   && [ "$(json_of job8 .status)" = failed ] && [ "$(cnt job8 failed)" = 1 ] \
-   && [[ "$up8" =~ ^[0-9]+$ ]] && [ "$up8" -ge 3 ] \
-   && [[ "$max8" =~ ^[0-9]+$ ]] && [ "$max8" -le 1 ] && [ "$inflight8" = 0 ] \
+   && [ "$(json_of job8 .status)" = completed ] && [ "$(cnt job8 failed)" = 1 ] \
+   && [[ "$up8" =~ ^[0-9]+$ ]] && [ "$up8" -ge 3 ] && [ "$inflight8" = 0 ] \
    && [[ "$bytes8" =~ ^[0-9]+$ ]] && [ "$bytes8" -ge 3 ]; then
   pass "3 timed-out attempts, upstream GETs ${up8} with max in flight ${max8} and ${inflight8} left open; bytesFetched ${bytes8}; ${detail8}"
 else
