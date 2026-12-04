@@ -1,0 +1,43 @@
+# DTF tier manifest: migration-helm-oci  (artifact-keeper#5264; 1.13.0)
+# Profile-set: filesystem / single + upstreams.mock-artifactory-helmoci (the
+# migration-package-catalog tier's mock Artifactory with one `helmoci`
+# repository) + client.helm (Helm 3.16).
+#
+# THE BUG (#5264): Artifactory names its Helm OCI repository type `helmoci`.
+# The migration had no mapping for that name, so the repository's format was
+# Unsupported and it was not migrated at all, although Artifact Keeper has a
+# `helm_oci` format served by the OCI handler and the importer already sends
+# `helm_oci` through the OCI import path. Fixed by artifact-keeper#5339, which
+# maps `helmoci` to `helm_oci` and marks `helm_oci` Full.
+#
+# THE PRIMITIVES
+#   fixtures/build_helmoci.py builds a real chart (Chart.yaml, values.yaml, a
+#   template) as Helm pushes it: an OCI image manifest with the Helm config
+#   and chart-layer media types, its config blob and its chart layer, laid out
+#   as Artifactory stores them (`dtfchart/0.1.0/manifest.json`,
+#   `dtfchart/0.1.0/sha256__<hex>`). The oracle copies them into the mock's
+#   `dtfcat-helmoci` repository and runs one full migration of it.
+#
+# THE GATES
+#   (CONTROL) both images: the backend reaches the mock source, the source
+#             lists `dtfcat-helmoci` with packageType `helmoci`, and the job
+#             is created and reaches a terminal state.
+#   (FIX)     the job completes with no failed items into a `helm_oci`
+#             destination; `GET /v2/<dest>/dtfchart/manifests/0.1.0` answers
+#             the source manifest byte for byte (sha256, and the same
+#             Docker-Content-Digest); the config blob and the chart layer
+#             download from `/v2/<dest>/dtfchart/blobs/sha256:<hex>` with the
+#             source's sha256; `tags/list` names 0.1.0; and a real
+#             `helm pull oci://backend:8080/<dest>/dtfchart --version 0.1.0`
+#             gets the source chart .tgz byte for byte.
+#             RED on main: no destination repository is created, so every
+#             OCI read is 404 and helm pull fails.
+#
+# Required in dtf-gate's fixes-1.13.0-contrib-formats since artifact-keeper#5339
+# merged (f7172ee7). Red on main before that; NOT ON THIS LINE on a 1.12.x
+# candidate, whose suite has no manifest for this tier.
+COVERS="5264"
+PROFILES="storage.filesystem upstreams.mock-artifactory-helmoci client.helm"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
