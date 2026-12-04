@@ -664,7 +664,8 @@ case "$CMD" in
              verify-skip-client-verified-oci-default go-zip-gomod-size-bound \
              maven-virtual-metadata-strict webhook-response-body-bound \
              lifecycle-oci-edges-retire-fanout lifecycle-oci-held-child \
-             gradle-delete-stored-metadata oidc-display-name-and-logout wasm-plugin-replicas; do
+             gradle-delete-stored-metadata oidc-display-name-and-logout wasm-plugin-replicas \
+             oci-presign-remote-repair; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;

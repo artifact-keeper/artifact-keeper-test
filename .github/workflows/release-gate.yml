@@ -4700,6 +4700,14 @@ jobs:
           # dtf-gate's fixes-1.13.0-robustness.
           - group: lifecycle-1.13.0-lc3-pending
             tiers: lifecycle-oci-held-child gradle-delete-stored-metadata
+          # 1.13.0 (artifact-keeper#5217): a presigned blob redirect on a
+          # Remote OCI repository starts a background check that repairs a
+          # corrupt stored copy from upstream (oci-presign-remote-repair;
+          # MinIO + upstreams.mock-oci-classify, under two minutes).
+          # Advisory until artifact-keeper#6558 merges, then it moves to
+          # dtf-gate's fixes-1.13.0-robustness.
+          - group: oci-presign-1.13.0-5217-pending
+            tiers: oci-presign-remote-repair
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a
