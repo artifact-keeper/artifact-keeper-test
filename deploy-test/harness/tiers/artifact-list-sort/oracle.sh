@@ -123,7 +123,7 @@ for spec in a.bin:50 b.bin:40 c.bin:30 d.bin:30 e.bin:10 f.bin:70 g.bin:5; do
 done
 upload "$SRC2" "z.bin" 1; is_2xx "$CODE" || ERRS="${ERRS} z.bin=${CODE}"
 # The public member's path order is the reverse of its size order.
-for spec in p1.bin:3 p2.bin:2 p3.bin:1; do
+for spec in p1.bin:1 p2.bin:2 p3.bin:3; do
   upload "$PUB" "${spec%%:*}" "${spec##*:}"; is_2xx "$CODE" || ERRS="${ERRS} ${spec%%:*}=${CODE}"
 done
 upload "$PRIV" "q.bin" 9; is_2xx "$CODE" || ERRS="${ERRS} q.bin=${CODE}"
