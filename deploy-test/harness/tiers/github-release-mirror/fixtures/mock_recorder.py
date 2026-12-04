@@ -15,10 +15,14 @@
 # (same host, different port: reqwest treats that as cross-origin) that the
 # oracle can still observe.
 #
-#   PUT  /__file?path=<p>[&ctype=<t>][&status=<n>][&location=<url>]
+#   PUT  /__file?path=<p>[&query=<q>][&ctype=<t>][&status=<n>][&location=<url>]
 #            store the request body as the answer at <p> (an absolute URL
-#            path; the query string of a served request is not part of the
-#            match). status defaults to 200; with location the answer is a
+#            path). Without query, the query string of a served request is
+#            not part of the match. With query (URL-encoded, e.g.
+#            query=mode%3Djson), the answer is served only for a request
+#            whose raw query string is exactly <q>, and wins over the
+#            path-only answer (generic-remote-query-forwarding, #6563).
+#            status defaults to 200; with location the answer is a
 #            redirect carrying that Location header. The ETag is derived from
 #            the bytes, so new bytes mean a new validator.
 #   GET  /__requests?path=<p>
@@ -101,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 c["with_auth"] += 1
                 c["auth_values"].append(auth)
-            entry = FILES.get(p)
+            entry = (FILES.get(p + "?" + url.query) if url.query else None) or FILES.get(p)
         head = method == "HEAD"
         if entry is None:
             code = 404
@@ -160,9 +164,11 @@ class Handler(BaseHTTPRequestHandler):
         status = int(q.get("status", ["302" if q.get("location") else "200"])[0])
         location = q.get("location", [""])[0]
         etag = etag_of(body)
+        query = q.get("query", [""])[0]
+        key = p + "?" + query if query else p
         with LOCK:
-            FILES[p] = (body, ctype, etag, status, location)
-        return self._json(200, {"path": p, "bytes": len(body), "etag": etag,
+            FILES[key] = (body, ctype, etag, status, location)
+        return self._json(200, {"path": p, "query": query, "bytes": len(body), "etag": etag,
                                 "status": status, "location": location})
 
 

@@ -11,6 +11,9 @@
 #     release host that 302s an asset to an objects host on :81;
 #   * vscode-gallery-protocol (#3956/#3962/#4099): a mock Open VSX gallery
 #     (canned POST extensionquery answers and VSIX bytes).
+#   * generic-remote-query-forwarding (#6563): an upstream that answers one
+#     path differently by query (go.dev/dl/ vs dl/?mode=json); its request
+#     log shows which query reached the upstream.
 #
 # The overlay:
 #   * ADDS  `mock-recorder` on a per-slot 172.16.<slot>.0/24 subnet at .77 (the
