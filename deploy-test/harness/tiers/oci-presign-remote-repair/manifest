@@ -1,0 +1,51 @@
+# DTF tier manifest: oci-presign-remote-repair
+#   artifact-keeper#5217 (1.13.0): a presigned OCI blob redirect on a Remote
+#   handed out the stored object without any check, so a corrupt stored copy
+#   was redirected to on every pull and never repaired.
+# Profile-set: S3 (MinIO) with presigned redirect downloads
+# (storage.s3 + storage.s3-presigned, S3_PUBLIC_ENDPOINT=127.0.0.1:${S3_PORT})
+# + upstreams.mock-oci-classify (a raw-body OCI upstream on 172.16.<slot>.83;
+# only its `runnable` image is used, as in oci-digest-scope-1120). Objects
+# are corrupted in MinIO with a transient mc client (l2-s<slot>-mc, removed
+# by name), as in s3-presign-and-scrub-1120.
+#
+# THE BUG
+# A Remote OCI repository holds an `oci_blobs` copy of a layer it staged for
+# the inline proxy scan (scan_on_proxy, fail_closed). With
+# PRESIGNED_DOWNLOADS_ENABLED + S3_REDIRECT_DOWNLOADS a blob GET answers 307
+# to the object store, so the backend never reads the bytes. The streaming
+# serve verifies and repairs a corrupt Remote blob (#5169), the redirect did
+# not: once the stored object stopped hashing to its digest, every pull was
+# redirected to the corrupt bytes for good.
+# The fix (artifact-keeper PR #6558) keeps the redirect immediate and starts a
+# bounded background check (about once per
+# OCI_PRESIGN_REPAIR_CHECK_INTERVAL_SECS per blob per replica) that hashes the
+# stored object and, on a mismatch, repairs it from the upstream.
+# Pull-through blobs that live only in the proxy cache are out of scope
+# (a follow-up issue), so they are not exercised here.
+#
+# THE GATES
+#   (CONTROL) the staged layer is in MinIO under its oci_blobs storage_key and
+#             hashes to the digest; after one byte of it is flipped (same
+#             length) the blob GET still answers 307 with
+#             Docker-Content-Digest and a Location on the public endpoint:
+#             the redirect is not delayed by the check.
+#   (FIX)     within 90 s of that redirect the stored object hashes to the
+#             digest again, and a later pull (307, followed) delivers the
+#             digest's bytes.
+# The layer is not pulled before it is corrupted: a check of the intact
+# object would record it as checked for the whole interval.
+#
+# Red: ghcr.io/artifact-keeper/artifact-keeper-backend:main before #6558 (the
+# object stays corrupt and the followed redirect serves the corrupt bytes).
+# Green: main + artifact-keeper#6558 (merged as a837fb04).
+# Required in dtf-gate's fixes-1.13.0-robustness; NOT ON THIS LINE on a
+# 1.12.x candidate, whose suite has no manifest for this tier.
+#
+# RATE_LIMIT_ENABLED=false: RATE_LIMIT_PRESIGN_PER_MIN is not under test.
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: the mock upstream is on a private subnet.
+COVERS="5217"
+PROFILES="storage.s3 storage.s3-presigned upstreams.mock-oci-classify"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
