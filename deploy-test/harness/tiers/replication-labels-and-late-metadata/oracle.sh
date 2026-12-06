@@ -5,6 +5,8 @@
 #         re-delivered), and NuGet nuspec metadata written after the push was
 #         queued still reaches the peer; peer writes are still not echoed
 #   #4921 a protobuf commit uploaded after the peer subscribed reaches it
+#   #6780 B omits labels whose commit it never received (it cannot serve
+#         them), and resolves a label moved to a commit it holds
 # See the manifest for THE BUGS, THE PEERS, THE PRIMITIVE and the gates.
 #
 # run.sh exported BASE_URL (instance A), DB_CONTAINER (A's postgres),
@@ -264,6 +266,12 @@ fi
 # deliveries. Before #4921 every commit push failed and backed the whole peer
 # off, which would have starved them. The commit push itself is covered by the
 # #4921 gates at the end, with a commit uploaded after B subscribed.
+#
+# Since artifact-keeper#6780 a protobuf repository drops every label whose
+# commit has no live row when it reads its label index. B never receives
+# commits 1 and 2, so it must omit main and dev while still holding A's
+# `_labels` document byte for byte (artifact-keeper-test#1012). The positive
+# resolution on B is gated at the end, once commit 3 has reached it.
 begin_test "CONTROL: two buf Uploads on A (main -> commit 1, dev -> commit 2) before B subscribes; nothing is queued for B"
 c1="$(rpc "$A" "$R_PB" "$UPLOAD" "$(upload_body "$MOD" "syntax = \"proto3\"; // dtf c1 ${SUFN}")")"
 D1="$(jq -r '.commits[0].digest.value // empty' < "$W/last" 2>/dev/null)"
@@ -281,6 +289,19 @@ fi
 c="$(subscribe "$A" "$PEER_B_ON_A" "${RID_A[$R_PB]:-x}")"
 [ "$c" = "200" ] || { infra_fail "subscribe B to ${R_PB} on A -> ${c}"; end_suite; exit $?; }
 
+wait_lsha_b() { # want secs -> last seen sha256 of B's _labels row
+  local deadline=$(( $(date +%s) + $2 )) got
+  got="$(sha_of b "$R_PB" "$LBL_PATH")"
+  while [ "$got" != "$1" ] && [ "$(date +%s)" -lt "$deadline" ]; do sleep 3; got="$(sha_of b "$R_PB" "$LBL_PATH")"; done
+  echo "$got"
+}
+# "<http>:<labels on B for main and dev>": a label B omits is absent from the answer.
+b_omits() { # -> "<code> <commitIds of main,dev or none>"
+  local c
+  c="$(rpc "$B" "$R_PB" "$GETLBL" "$(jq -nc --arg o "$OWNER" --arg m "$MOD" '{labelRefs:[{owner:$o,module:$m,label:"main"},{owner:$o,module:$m,label:"dev"}]}')")"
+  echo "${c} $(jq -r '[.labels[]?.commitId // empty] | if length == 0 then "none" else join(",") end' < "$W/last" 2>/dev/null)"
+}
+
 move_main() { # digest -> http code (A's CreateOrUpdateLabels)
   rpc "$A" "$R_PB" "$SETLBL" "$(jq -nc --arg o "$OWNER" --arg m "$MOD" --arg d "$1" '{values:[{owner:$o,module:$m,name:"main",commitId:$d}]}')"
 }
@@ -292,34 +313,37 @@ wait_push_a() { # repo path want secs -> last seen
 }
 
 c="$(move_main "$D2")"; a_main="$(label_on "$A" main)"
-begin_test "FIX(#4889): moving main on A (CreateOrUpdateLabels) pushes the label index: B resolves main and dev to commit 2, one _labels row with A's sha256, no package version for it"
-b_main="$(wait_label_b main "$D2" 60)"; b_dev="$(label_on "$B" dev)"
-st_l="$(wait_push_a "$R_PB" "$LBL_PATH" "completed|1" 20)"
-a_lsha="$(sha_of a "$R_PB" "$LBL_PATH")"; b_lsha="$(sha_of b "$R_PB" "$LBL_PATH")"
+begin_test "FIX(#4889, #6780): moving main on A (CreateOrUpdateLabels) pushes the label index: one _labels row on B with A's sha256, no package version for it; B omits main and dev, whose commit it never received"
+st_l="$(wait_push_a "$R_PB" "$LBL_PATH" "completed|1" 60)"
+a_lsha="$(sha_of a "$R_PB" "$LBL_PATH")"; b_lsha="$(wait_lsha_b "$a_lsha" 30)"
 b_lrows="$(rows_of b "$R_PB" "$LBL_PATH")"
 b_pv="$(psql_b "SELECT count(*) FROM package_versions pv JOIN packages p ON p.id = pv.package_id \
                WHERE p.repository_id = '${RID_B[$R_PB]}' AND pv.version = '_labels'")"
-echo "   A move -> ${c}, A main -> ${a_main}; B main -> '${b_main}', dev -> '${b_dev}'; A _labels push row ${st_l}; _labels sha A ${a_lsha} B ${b_lsha}"
-if [ "$c" = "200" ] && [ "$a_main" = "$D2" ] && [ "$b_main" = "$D2" ] && [ "$b_dev" = "$D2" ] && [ "$b_lrows" = "1" ] \
-   && [ -n "$a_lsha" ] && [ "$a_lsha" = "$b_lsha" ] && [ "${b_pv:-x}" = "0" ] && [ "$st_l" = "completed|1" ]; then
+b_d2="$(rows_of b "$R_PB" "modules/${OWNER}/${MOD}/commits/${D2}")"
+b_lbl="$(b_omits)"
+echo "   A move -> ${c}, A main -> ${a_main}; A _labels push row ${st_l}; _labels sha A ${a_lsha} B ${b_lsha}; B commit 2 rows ${b_d2}; B GetLabels main,dev -> ${b_lbl}"
+if [ "$c" = "200" ] && [ "$a_main" = "$D2" ] && [ "$b_lrows" = "1" ] \
+   && [ -n "$a_lsha" ] && [ "$a_lsha" = "$b_lsha" ] && [ "${b_pv:-x}" = "0" ] && [ "$st_l" = "completed|1" ] \
+   && [ "$b_d2" = "0" ] && [ "${b_lbl#* }" = "none" ]; then
   pass
 else
-  fail "B main -> '${b_main}', dev -> '${b_dev}' (want ${D2} both); _labels rows on B ${b_lrows}, sha A '${a_lsha}' B '${b_lsha}'; B package versions named _labels ${b_pv}; A _labels push row ${st_l} (want completed|1)" \
+  fail "_labels rows on B ${b_lrows}, sha A '${a_lsha}' B '${b_lsha}'; B package versions named _labels ${b_pv}; A _labels push row ${st_l} (want completed|1); B commit 2 rows ${b_d2} (want 0); B GetLabels main,dev -> '${b_lbl}' (want no label for a commit B does not hold)" \
        "$(psql_a "SELECT a.path || ' ' || st.status || ' ' || coalesce(st.error_message,'') FROM sync_tasks st JOIN artifacts a ON a.id = st.artifact_id WHERE st.peer_instance_id = '${PEER_B_ON_A}'")"
 fi
 
 # The first label push is finished; a second move must re-arm that same row.
+LSHA1="$a_lsha"
 c="$(move_main "$D1")"; a_main="$(label_on "$A" main)"
-begin_test "FIX(#4889): moving main back after the first push finished is re-delivered: B resolves main to commit 1 within 60 s, through A's single _labels push row"
-b_main="$(wait_label_b main "$D1" 60)"; b_dev="$(label_on "$B" dev)"
+begin_test "FIX(#4889): moving main back after the first push finished is re-delivered: B holds A's new _labels document within 60 s, through A's single _labels push row, and still omits main and dev"
+a_lsha="$(sha_of a "$R_PB" "$LBL_PATH")"; b_lsha="$(wait_lsha_b "$a_lsha" 60)"
 st_l="$(wait_push_a "$R_PB" "$LBL_PATH" "completed|1" 20)"
-a_lsha="$(sha_of a "$R_PB" "$LBL_PATH")"; b_lsha="$(sha_of b "$R_PB" "$LBL_PATH")"
-echo "   A move -> ${c}, A main -> ${a_main}; B main -> '${b_main}', dev -> '${b_dev}'; A _labels push row ${st_l}; _labels sha A ${a_lsha} B ${b_lsha}"
-if [ "$c" = "200" ] && [ "$a_main" = "$D1" ] && [ "$b_main" = "$D1" ] && [ "$b_dev" = "$D2" ] && [ "$a_lsha" = "$b_lsha" ] \
-   && [ "$(rows_of b "$R_PB" "$LBL_PATH")" = "1" ] && [ "$st_l" = "completed|1" ]; then
+b_lbl="$(b_omits)"
+echo "   A move -> ${c}, A main -> ${a_main}; A _labels push row ${st_l}; _labels sha A ${a_lsha} (was ${LSHA1}) B ${b_lsha}; B GetLabels main,dev -> ${b_lbl}"
+if [ "$c" = "200" ] && [ "$a_main" = "$D1" ] && [ -n "$a_lsha" ] && [ "$a_lsha" != "$LSHA1" ] && [ "$a_lsha" = "$b_lsha" ] \
+   && [ "$(rows_of b "$R_PB" "$LBL_PATH")" = "1" ] && [ "$st_l" = "completed|1" ] && [ "${b_lbl#* }" = "none" ]; then
   pass
 else
-  fail "CreateOrUpdateLabels on A -> ${c}; A main -> '${a_main}'; B main -> '${b_main}' (want ${D1}), dev -> '${b_dev}' (want ${D2}); _labels sha A '${a_lsha}' B '${b_lsha}'; A _labels push row ${st_l} (want completed|1)"
+  fail "CreateOrUpdateLabels on A -> ${c}; A main -> '${a_main}'; _labels sha A '${a_lsha}' (first move '${LSHA1}', want a new document) B '${b_lsha}' (want A's); A _labels push row ${st_l} (want completed|1); B GetLabels main,dev -> '${b_lbl}' (want no label)"
 fi
 
 # =============================================================================
@@ -417,6 +441,22 @@ if [ "$b_pin" = "$D3" ] && [ "$dl" = "200" ] && [ "$dl_id" = "$D3" ] && [ "$dl_t
   pass
 else
   fail "B pin -> '${b_pin}' (want ${D3}); B Download -> ${dl} commit '${dl_id}' file '${dl_text}' (want 200, ${D3}, '${C3_TEXT}'): $(head -c 200 "$W/last")"
+fi
+
+# =============================================================================
+# #4889 + #6780: a label moved to a commit B holds resolves on B
+# =============================================================================
+c="$(move_main "$D3")"; a_main="$(label_on "$A" main)"
+begin_test "FIX(#4889, #6780): moving main on A to the commit B received resolves on B within 60 s; dev, whose commit B never received, stays omitted"
+b_main="$(wait_label_b main "$D3" 60)"
+a_lsha="$(sha_of a "$R_PB" "$LBL_PATH")"; b_lsha="$(wait_lsha_b "$a_lsha" 20)"
+b_dev="$(label_on "$B" dev)"; a_dev="$(label_on "$A" dev)"
+echo "   A move -> ${c}, A main -> ${a_main}, dev -> ${a_dev}; B main -> '${b_main}', dev -> '${b_dev}'; _labels sha A ${a_lsha} B ${b_lsha}"
+if [ "$c" = "200" ] && [ "$a_main" = "$D3" ] && [ "$b_main" = "$D3" ] && [ "$a_dev" = "$D2" ] && [ -z "$b_dev" ] \
+   && [ -n "$a_lsha" ] && [ "$a_lsha" = "$b_lsha" ]; then
+  pass
+else
+  fail "CreateOrUpdateLabels on A -> ${c}; A main -> '${a_main}' dev -> '${a_dev}'; B main -> '${b_main}' (want ${D3}), dev -> '${b_dev}' (want none: B never received ${D2}); _labels sha A '${a_lsha}' B '${b_lsha}'"
 fi
 
 end_suite
