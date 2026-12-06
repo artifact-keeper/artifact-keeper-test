@@ -46,12 +46,12 @@
 #             artifact.
 #   (FIX)     RED on 1.11.5:
 #             #4889-1 moving main on A through CreateOrUpdateLabels pushes the
-#                     whole label map: B resolves main and dev to commit 2,
-#                     one `_labels` row on B with A's sha256, no package
-#                     version registered for it, A's push row completed;
+#                     whole label map: one `_labels` row on B with A's
+#                     sha256, no package version registered for it, A's push
+#                     row completed;
 #             #4889-1 moving main back after that push finished is
 #                     re-delivered within 60 s through the same push row
-#                     (re-armed, not duplicated);
+#                     (re-armed, not duplicated): B holds A's new document;
 #             #4889-2 the NuGet package's nuspec metadata (id, version,
 #                     description) is on B within 60 s, although A's push
 #                     completed while the write was still held on 1.11.5.
@@ -62,6 +62,13 @@
 #             commit digest and B answered 409 "checksum mismatch");
 #             B serves that commit to buf: the `pin` label resolves to it and
 #             a Download on B by commit id returns the uploaded file.
+#   (FIX #6780) both label gates above also require B to omit main and dev:
+#             their commits were uploaded before B subscribed, so B never
+#             holds them, and a replica must not advertise a label whose
+#             commit it cannot serve (artifact-keeper#6780,
+#             artifact-keeper-test#1012). After the #4921 gates, moving main
+#             on A to commit 3 (which B holds) resolves on B within 60 s,
+#             while dev stays omitted.
 #             The label gates keep their commits uploaded before B
 #             subscribes, so they time only label deliveries; the #4921 gates
 #             run last because a failed commit push on an unfixed image backs
