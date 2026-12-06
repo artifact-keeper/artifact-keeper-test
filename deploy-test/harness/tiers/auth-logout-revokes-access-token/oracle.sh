@@ -119,7 +119,9 @@ if [ -z "$CAT" ]; then
 else
   c="$(me "$CAT")"; note "before logout: ${c}"
   [ "$c" = "200" ] || fail_g "precondition: the cookie's access token answered ${c}"
-  c="$(logout_code "${W}/lo.json" -b "$JAR")"
+  # The web UI sends X-Requested-With on every API call; the backend requires
+  # it (or a same-origin Fetch Metadata stamp) on a bodyless cookie POST.
+  c="$(logout_code "${W}/lo.json" -b "$JAR" -H 'X-Requested-With: XMLHttpRequest')"
   [ "$c" = "200" ] || fail_g "logout answered ${c}"
   refused_within "browser shape" "$CAT"
 fi
