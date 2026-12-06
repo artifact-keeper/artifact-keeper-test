@@ -121,7 +121,9 @@ if [ -z "$RT" ] || ! grep -q 'ak_access_token' "$JAR"; then
   fail_g "login did not set the session cookies: $(head -c 200 <<<"$L")"
 else
   note "cookie jar: $(awk '!/^#/ && NF {print $6" path="$3}' "$JAR" | tr '\n' ' ')"
-  c="$(logout_code "${W}/lo.json" -b "$JAR")"
+  # The web UI sends X-Requested-With on every API call; the backend requires
+  # it (or a same-origin Fetch Metadata stamp) on a bodyless cookie POST.
+  c="$(logout_code "${W}/lo.json" -b "$JAR" -H 'X-Requested-With: XMLHttpRequest')"
   [ "$c" = "200" ] || fail_g "logout answered ${c}"
   expect_revoked "shape D" "$RT"
 fi
