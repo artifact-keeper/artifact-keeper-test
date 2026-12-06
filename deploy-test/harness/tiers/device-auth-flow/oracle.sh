@@ -88,6 +88,17 @@ audit_has(){
   done
   echo "${n:-0}"; return 1
 }
+# Count audit rows matching $1, polling up to 10 s until there are at least $2
+# (audit writes are fire-and-forget). Echoes the last count.
+audit_count_at_least(){
+  local i n
+  for i in $(seq 1 20); do
+    n=$(db "SELECT count(*) FROM audit_log WHERE $1")
+    [ -n "$n" ] && [ "$n" -ge "$2" ] 2>/dev/null && { echo "$n"; return 0; }
+    [ "$i" -lt 20 ] && sleep 0.5
+  done
+  echo "${n:-0}"; return 1
+}
 # A syntactically valid user code that is (with overwhelming probability) not
 # live: 8 letters from the RFC 8628 alphabet.
 WRONG_CODES=(BBBB-BBBB CCCC-CCCC DDDD-DDDD FFFF-FFFF GGGG-GGGG HHHH-HHHH JJJJ-JJJJ)
@@ -249,7 +260,10 @@ note "wrong x${USER_BUDGET}:${CODES}; wrong #$((USER_BUDGET + 1)) -> $C6 (Retry-
 [ "$(session_col "$TDC" status)" = "pending" ] || fail_g "throttled approve changed the row to '$(session_col "$TDC" status)'"
 C=$(decide verify "Bearer $T1" "$TUC"); note "another user verifies the same code -> $C"
 [ "$C" = "200" ] || fail_g "U1 verify of the live code answered $C (per-user budget leaked across users)"
-N=$(db "SELECT count(*) FROM audit_log WHERE action='DEVICE_AUTHORIZATION_FAILED' AND user_id='$U2ID' AND details->>'reason'='invalid_or_expired_code'")
+# The backend writes these rows from a detached task (audit_fire_and_forget,
+# artifact-keeper#2522), so count until the budget's rows have landed or 10 s
+# pass instead of once (artifact-keeper-test#1011).
+N=$(audit_count_at_least "action='DEVICE_AUTHORIZATION_FAILED' AND user_id='$U2ID' AND details->>'reason'='invalid_or_expired_code'" "$USER_BUDGET")
 audit_has "action='DEVICE_AUTHORIZATION_FAILED' AND user_id='$U2ID' AND details->>'reason'='throttled'" >/dev/null || fail_g "no throttled audit row for U2"
 [ "${N:-0}" -ge "$USER_BUDGET" ] || fail_g "invalid_or_expired_code audit rows for U2 = $N (expected >= $USER_BUDGET)"
 finish_case "wrong-code throttle"
