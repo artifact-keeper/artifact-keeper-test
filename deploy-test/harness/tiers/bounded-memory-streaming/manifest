@@ -46,9 +46,15 @@
 #   (FIX)     #5130 the first `Global allocator:` startup line says jemalloc
 #                   (red sha-ad20810: `system`);
 #             #5133 the backend process reads < 1/8 of the layer
-#                   (/proc/1/io rchar) between the last body byte and the 201
-#                   of that whole-body PUT (red: 2048 MiB for a 1024 MiB
-#                   layer; green: 0);
+#                   (/proc/1/io rchar) during that whole-body PUT (red: 2048
+#                   MiB for a 1024 MiB layer; green: 0). rchar also counts
+#                   the children the backend reaps, and each `grype db
+#                   status` probe of the scanner hashes the whole
+#                   vulnerability DB (3580 MiB in the 1.13.0 images), so the
+#                   PUT starts only once no child runs, and one during which
+#                   a child was reaped is pushed again as a new layer (up to
+#                   3 times, then INFRA) (artifact-keeper#6448). The #6358
+#                   HEAD read is measured the same way;
 #             #5126 8 parallel GETs (16 MB/s each, so they overlap) of a
 #                   160 MiB hosted wheel through the virtual, all byte-exact;
 #             #5364 8 parallel GETs of a 160 MiB conan_package.tgz, and a

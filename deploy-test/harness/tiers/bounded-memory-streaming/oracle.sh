@@ -35,6 +35,7 @@ RPM_PACKAGES="${BMS_RPM_PACKAGES:-1000}"
 RPM_FILES="${BMS_RPM_FILES:-8000}"
 RPM_CAP="${BMS_RPM_MEMORY:-3g}"
 HELPER_CAP="${BMS_HELPER_MEMORY:-6g}"
+QUIESCE_S="${BMS_QUIESCE_SECS:-300}"    # wait for the backend's children
 
 setup_workdir
 W="$WORK_DIR"
@@ -97,7 +98,58 @@ anon_bytes(){
     1) cg_read memory/memory.stat | awk '/^total_rss /{print $2}' ;;
   esac
 }
-rchar(){ docker exec "$BACKEND_CTR" cat /proc/1/io 2>/dev/null | awk '/^rchar:/{print $2}'; }
+# --- what the backend process itself read ------------------------------------
+# /proc/1/io rchar also counts the children the backend has reaped: the kernel
+# adds a child's I/O to its parent's when the parent waits for it. The
+# scanner's `grype db status` probes (scan worker start-up, then the sweeps and
+# the rescan tick) hash the whole vulnerability database, 3580 MiB in the
+# 1.13.0 images, so a probe that is reaped inside a measured window adds bytes
+# the backend never read (artifact-keeper#6448: on the gate runners the cold
+# start-up probes ended during the 1 GiB PUT). So a window is measured only
+# once no child is running, and is discarded when a child was reaped in it
+# (the waited-for children's page faults and CPU time in /proc/1/stat moved).
+#
+# io_snap -> "<rchar> <cminflt+cmajflt+cutime+cstime>", empty if unreadable
+io_snap(){
+  docker exec "$BACKEND_CTR" cat /proc/1/io /proc/1/stat 2>/dev/null | awk '
+    /^rchar:/ { r = $2; next }
+    /^1 \(/   { s = $0; sub(/^.*\) /, "", s); n = split(s, f, " ")
+                if (n >= 15) c = f[9] + f[11] + f[14] + f[15] }
+    END { if (r != "" && c != "") print r, c }'
+}
+# backend_children -> how many child processes the backend has running
+backend_children(){
+  local p
+  p="$(docker inspect "$BACKEND_CTR" --format '{{.State.Pid}}' 2>/dev/null)"
+  if [ -z "$p" ] || [ "$p" = 0 ]; then echo 0; return; fi
+  docker top "$BACKEND_CTR" -o pid,ppid 2>/dev/null | awk -v p="$p" 'NR > 1 && $2 == p { n++ } END { print n + 0 }'
+}
+# quiesce [secs]: wait until the backend runs no child process. Sets QUIET_S
+# (seconds waited); returns 1 if one was still running at the deadline.
+QUIET_S=0
+quiesce(){
+  local i
+  for i in $(seq 0 "${1:-$QUIESCE_S}"); do
+    QUIET_S=$i
+    [ "$(backend_children)" = 0 ] && return 0
+    sleep 1
+  done
+  return 1
+}
+# own_window_start / own_window_end: OWN_READ = bytes the backend process read
+# between the two (empty if /proc was unreadable or the backend restarted),
+# CHILD_REAPED = 1 when a child was reaped in between (OWN_READ then includes
+# its reads and says nothing about the backend).
+OWN_S0=""
+own_window_start(){ quiesce "$QUIESCE_S" || true; OWN_S0="$(io_snap)"; }
+own_window_end(){
+  local s1 r0 c0 r1 c1
+  s1="$(io_snap)"; OWN_READ=""; CHILD_REAPED=0
+  read -r r0 c0 <<<"$OWN_S0"; read -r r1 c1 <<<"$s1"
+  [ -n "$r0" ] && [ -n "$r1" ] && [ "$r1" -ge "$r0" ] || return 0
+  OWN_READ=$(( r1 - r0 ))
+  [ "$c1" = "$c0" ] || CHILD_REAPED=1
+}
 
 # Peak anonymous memory of the backend while a case runs, sampled every
 # 0.25 s from its cgroup (a note for the reader; the gate is the container's
@@ -301,7 +353,9 @@ oci_session(){
   case "$loc" in http*) echo "$loc" ;; *) echo "${BASE}${loc}" ;; esac
 }
 # oci_put <file> <digest> -> sets OCI_CODE, OCI_POST (secs to last byte sent),
-# OCI_TOTAL, OCI_RCHAR (bytes the backend process read during the PUT)
+# OCI_TOTAL, OCI_RCHAR (bytes the backend process read during the PUT, empty
+# if unreadable), OCI_REAPED (1: a child was reaped during it, OCI_RCHAR
+# includes its reads), OCI_QUIET (secs waited for running children first)
 # %{time_posttransfer} is curl 8.10+; the runners ship 8.5, which rejects it
 # and shifts the other fields. Without it OCI_POST is "?" (it is only a note).
 if curl -s -o /dev/null -w '%{time_posttransfer}' file:///dev/null 2>&1 | grep -q 'unknown'; then
@@ -310,17 +364,17 @@ else
   CURL_POST_FMT='%{time_posttransfer}'
 fi
 oci_put(){
-  local loc sep r0 r1 out
-  OCI_CODE=000; OCI_POST=""; OCI_TOTAL=""; OCI_RCHAR=""
+  local loc sep out
+  OCI_CODE=000; OCI_POST=""; OCI_TOTAL=""; OCI_RCHAR=""; OCI_REAPED=0; OCI_QUIET=0
   loc="$(oci_session)" || return 0
   case "$loc" in *\?*) sep='&' ;; *) sep='?' ;; esac
-  r0="$(rchar)"
+  own_window_start; OCI_QUIET="$QUIET_S"
   out="$(curl -s -o "$W/oci.out" -w "%{http_code} ${CURL_POST_FMT} %{time_total}" --max-time 900 -T "$1" \
     -H "$BASIC" -H 'Content-Type: application/octet-stream' "${loc}${sep}digest=$2" || true)"
-  r1="$(rchar)"
+  own_window_end
   read -r OCI_CODE OCI_POST OCI_TOTAL <<<"$out"
   [ -n "$OCI_CODE" ] || OCI_CODE=000
-  [ -n "$r0" ] && [ -n "$r1" ] && OCI_RCHAR=$(( r1 - r0 ))
+  OCI_RCHAR="$OWN_READ"; OCI_REAPED="$CHILD_REAPED"
 }
 
 begin_test "CONTROL: 1 MiB files round-trip through the PyPI virtual, hosted Conan and an OCI push, byte-exact"
@@ -346,29 +400,44 @@ finish_case "the small round trips failed"
 # -----------------------------------------------------------------------------
 begin_test "CONTROL #5133: a ${BIG_MIB} MiB layer (more than the ${CAP} cap) pushed as one whole-body PUT is 201 and pulls byte-exact"
 reset_case
-BIG_D="sha256:${BIG_SHA}"
 case_start
-oci_put "$W/big.bin" "$BIG_D"
-note "PUT ?digest= -> ${OCI_CODE}; last body byte sent at ${OCI_POST}s, response at ${OCI_TOTAL}s; backend read $(mib "${OCI_RCHAR:-0}") MiB during the PUT"
+# A PUT during which the backend reaped a child (see io_snap) is pushed again
+# as a new layer: the pushed digest is now a known blob, which would not be
+# finalized again. The first byte is changed, so each push is a distinct digest.
+LAYER="$W/big.bin"; LAYER_SHA="$BIG_SHA"; OCI_TRY=1
+while :; do
+  oci_put "$LAYER" "sha256:${LAYER_SHA}"
+  note "PUT ?digest= -> ${OCI_CODE}; last body byte sent at ${OCI_POST}s, response at ${OCI_TOTAL}s; backend read $(mib "${OCI_RCHAR:-0}") MiB during the PUT$( [ "${OCI_QUIET:-0}" -gt 0 ] && echo " (waited ${OCI_QUIET}s for its child processes to end first)")"
+  [ "$OCI_CODE" = "201" ] && [ "$OCI_REAPED" = 1 ] && [ "$OCI_TRY" -lt 3 ] || break
+  note "the backend reaped a child process during that PUT, so its reads are not the backend's: pushing a new ${BIG_MIB} MiB layer"
+  OCI_TRY=$(( OCI_TRY + 1 ))
+  cp "$W/big.bin" "$W/big.alt" && printf '%04d' "$OCI_TRY" | dd of="$W/big.alt" bs=4 count=1 conv=notrunc status=none
+  LAYER="$W/big.alt"; LAYER_SHA="$(sha_of "$W/big.alt")"
+done
 [ "$OCI_CODE" = "201" ] || fail_g "whole-body PUT of the ${BIG_MIB} MiB layer answered ${OCI_CODE}: $(head -c 200 "$W/oci.out")"
 case_survived "whole-body ${BIG_MIB} MiB PUT" || true
-read -r c s <<<"$(get_sha "$BASE/v2/${OCI}/app/blobs/${BIG_D}")"
-[ "$c" = "200" ] && [ "$s" = "$BIG_SHA" ] || fail_g "GET of the pushed layer: ${c}, bytes differ"
+read -r c s <<<"$(get_sha "$BASE/v2/${OCI}/app/blobs/sha256:${LAYER_SHA}")"
+[ "$c" = "200" ] && [ "$s" = "$LAYER_SHA" ] || fail_g "GET of the pushed layer: ${c}, bytes differ"
+rm -f "$W/big.alt"
 finish_case "a layer larger than the cap could not be pushed and pulled"
 
 begin_test "FIX #5133: finalizing that whole-body PUT did not re-read the layer (backend read < 1/8 of it; pre-fix about 2x)"
 reset_case
-if [ "$OCI_CODE" != "201" ]; then
-  # Without a completed PUT the backend read nothing, and rchar would pass.
-  fail_g "the whole-body PUT did not complete (${OCI_CODE}), so there was no finalize to measure"
-elif [ -z "$OCI_RCHAR" ]; then
-  fail_g "could not read /proc/1/io of the backend around the PUT"
+if [ "$OCI_CODE" = "201" ] && [ -n "$OCI_RCHAR" ] && [ "$OCI_REAPED" = 1 ]; then
+  infra_fail "the backend reaped a child process during each of ${OCI_TRY} PUTs, so /proc/1/io cannot tell its own reads ($(mib "$OCI_RCHAR") MiB on the last) from the child's"
 else
-  note "backend read $(mib "$OCI_RCHAR") MiB (rchar) while finalizing a ${BIG_MIB} MiB layer; response $( [ "$OCI_POST" = "?" ] && echo "at ${OCI_TOTAL}s (curl < 8.10: no last-byte time)" || awk -v t="${OCI_TOTAL:-0}" -v p="${OCI_POST:-0}" 'BEGIN{printf "%.2f s after the last body byte", t-p}')"
-  [ "$OCI_RCHAR" -lt $(( BIG_MIB * 1048576 / 8 )) ] || \
-    fail_g "the backend re-read $(mib "$OCI_RCHAR") MiB of the ${BIG_MIB} MiB layer before answering the final PUT (rehash/concat of a whole-body upload)"
+  if [ "$OCI_CODE" != "201" ]; then
+    # Without a completed PUT the backend read nothing, and rchar would pass.
+    fail_g "the whole-body PUT did not complete (${OCI_CODE}), so there was no finalize to measure"
+  elif [ -z "$OCI_RCHAR" ]; then
+    fail_g "could not read /proc/1/io of the backend around the PUT"
+  else
+    note "backend read $(mib "$OCI_RCHAR") MiB (rchar, no child reaped) while finalizing a ${BIG_MIB} MiB layer; response $( [ "$OCI_POST" = "?" ] && echo "at ${OCI_TOTAL}s (curl < 8.10: no last-byte time)" || awk -v t="${OCI_TOTAL:-0}" -v p="${OCI_POST:-0}" 'BEGIN{printf "%.2f s after the last body byte", t-p}')"
+    [ "$OCI_RCHAR" -lt $(( BIG_MIB * 1048576 / 8 )) ] || \
+      fail_g "the backend re-read $(mib "$OCI_RCHAR") MiB of the ${BIG_MIB} MiB layer before answering the final PUT (rehash/concat of a whole-body upload)"
+  fi
+  finish_case "the whole-body layer was re-read at finalize"
 fi
-finish_case "the whole-body layer was re-read at finalize"
 
 # -----------------------------------------------------------------------------
 begin_test "FIX #5126: ${PARALLEL} parallel downloads of a ${WHEEL_MIB} MiB hosted wheel through a PyPI virtual (filesystem, no presign) stay under the ${CAP} cap"
@@ -522,18 +591,24 @@ begin_test "FIX #6358: a HEAD of a ${BIG_MIB} MiB object at a Docker manifest pa
 reset_case
 if [ -n "$MAN_ERR" ]; then infra_fail "setup: ${MAN_ERR}"; else
   case_start
-  r0="$(rchar)"
-  c="$(curl -s -I -o "$W/man.h" -w '%{http_code}' --max-time 300 -H "$BASIC" "$MAN_URL" || true)"
-  r1="$(rchar)"
+  # A HEAD during which the backend reaped a child (see io_snap) is sent again.
+  for _ in 1 2 3; do
+    own_window_start
+    c="$(curl -s -I -o "$W/man.h" -w '%{http_code}' --max-time 300 -H "$BASIC" "$MAN_URL" || true)"
+    own_window_end
+    [ "$CHILD_REAPED" = 1 ] || break
+    note "the backend reaped a child process during that HEAD ($(mib "${OWN_READ:-0}") MiB read), so its reads are not the backend's: sending it again"
+  done
   len="$(grep -i '^content-length:' "$W/man.h" | tr -d '\r' | awk '{print $2}')"
-  # A backend that died during the HEAD is a new process: its rchar starts over.
-  if [ -n "$r0" ] && [ -n "$r1" ] && [ "$r1" -ge "$r0" ]; then rd="$(mib $(( r1 - r0 ))) MiB"; else rd="? (not the same process)"; fi
+  # A backend that died during the HEAD is a new process: OWN_READ is empty.
+  if [ -n "$OWN_READ" ]; then rd="$(mib "$OWN_READ") MiB"; else rd="? (unreadable, or not the same process)"; fi
   note "HEAD -> ${c}, Content-Length ${len:-?}; backend read ${rd}"
   if case_survived "HEAD of the ${BIG_MIB} MiB manifest path"; then
     [ "$c" = "200" ] || fail_g "HEAD answered ${c}"
     [ "$len" = "$(( BIG_MIB * 1048576 ))" ] || fail_g "HEAD Content-Length ${len:-none}, expected the stored length $(( BIG_MIB * 1048576 ))"
-    if [ -z "$r0" ] || [ -z "$r1" ]; then fail_g "could not read /proc/1/io of the backend around the HEAD"
-    elif [ $(( r1 - r0 )) -ge 1048576 ]; then fail_g "the HEAD read $(mib $(( r1 - r0 ))) MiB of the stored object"; fi
+    if [ -z "$OWN_READ" ]; then fail_g "could not read /proc/1/io of the backend around the HEAD"
+    elif [ "$CHILD_REAPED" = 1 ]; then fail_g "the backend reaped a child process during each of 3 HEADs, so /proc/1/io cannot tell its own reads from the child's"
+    elif [ "$OWN_READ" -ge 1048576 ]; then fail_g "the HEAD read $(mib "$OWN_READ") MiB of the stored object"; fi
   fi
   finish_case "a HEAD of a manifest path reads and buffers the stored object"
 fi
