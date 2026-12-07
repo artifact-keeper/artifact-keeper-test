@@ -1,0 +1,45 @@
+# DTF tier manifest: builds-api
+#   (artifact-keeper#6096 / PR #6119, #6097 / PR #6123, #6098 / PR #6130,
+#   web#618)
+# Profile-set: filesystem. Every case is a REST call on /api/v1/builds plus a
+# DB read, storage is irrelevant.
+#
+# FIX artifact-keeper#6096 (build records can be deleted, 1.14.0):
+#   DELETE /api/v1/builds/{id} and POST /api/v1/builds/delete. The creator
+#   deletes (204, then 404 on GET and on a second DELETE, the attached artifact
+#   list goes with it), another user and the creator's write:artifacts token
+#   get 403 and the row stays, a bulk call answers {deleted, failed} per id
+#   (own deleted, foreign `forbidden`, unknown `not_found`, a duplicate counted
+#   once), 0 ids and 101 distinct ids are 400, each deletion writes a
+#   BUILD_DELETED audit row (`bulk` false/true). A repository-scoped admin
+#   token deletes, updates and attaches to its own builds only, a foreign
+#   build answers 403 on all three (the update and attach half is RED on main:
+#   it rewrote the foreign build). RED on main: neither route exists (405) and
+#   the scoped admin token rewrites a foreign build (200).
+# FIX artifact-keeper#6097 (list filters, 1.14.0): GET /api/v1/builds takes
+#   name, branch, agent, created_after (inclusive) and created_before
+#   (exclusive). Each alone and combined, the total counts the filtered rows,
+#   a build at the cutoff is in created_after and not in created_before, a
+#   `%2B02:00` offset names the same instant, an unparsable time (or a bare
+#   `+`) is 400, and branch matches only the caller's builds unless it is an
+#   unrestricted admin (a repository-scoped admin token matches its own only).
+#   RED on main: the filters are ignored (every build listed, 200 on a bad
+#   time).
+# FIX artifact-keeper#6098 (build artifact links, 1.14.0): an attach entry
+#   with only artifact_id, or repository_key + path, links the stored artifact
+#   and takes its path (`<key>/<path>`), checksum and size; a missing or
+#   unreadable artifact is the same 404 and one bad link stores nothing of the
+#   request; an entry mixing a link with path/checksum/size, or id with
+#   repository_key, is 400. GET /builds/diff compares by module and path
+#   (added/removed/modified), is empty for a build against itself, 404 for a
+#   missing build, 400 for a malformed id, and over 1000 entries compares the
+#   first 1000 in attach order with truncated=true. RED on main: link-only
+#   entries are 422 and the diff is always 200 with empty lists.
+# CONTROL: an unrestricted admin token bulk-deletes a foreign build, 150
+#   copies of one id count as one id (documented, accepted).
+#
+# RATE_LIMIT_ENABLED=false: three logins and ~40 back-to-back calls.
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+COVERS="6096 6097 6098"
+RATE_LIMIT_ENABLED="false"
