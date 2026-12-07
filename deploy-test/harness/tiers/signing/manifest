@@ -26,8 +26,8 @@
 # legs must not have.
 #
 # LEGS — the standing regression gate for the merged backend signing fixes
-# (it began life pinning these as KNOWN-RED defects; the fixes landed and the
-# pins were removed — all but one, C4, which pins a still-open defect):
+# (it began life pinning these as KNOWN-RED defects; the fixes landed and
+# every pin was removed):
 #   A  apt   — Import AK's advertised gpg-key.asc and install with
 #              `signed-by=` and NO [trusted=yes]: apt verifies the clearsigned
 #              InRelease chain. Negative: an unsigned repo is REFUSED, and a
@@ -38,22 +38,18 @@
 #              repo is rejected at config time with an actionable 400).
 #              Negative: tampered repomd.xml fails `gpg --verify`.
 #   C  apk   — gates #2634 (APKINDEX `C:` field in apk's native Q1+base64(SHA1)
-#              form) and #2677 (fail-closed index signing). ONE pin remains:
-#              C4 (real `apk add` with NO --allow-untrusted) is still
-#              KNOWN-RED — the served .SIGN.RSA signature is not
-#              apk-verifiable on current main (SHA256-over-text/single-stream
-#              vs apk's SHA1-over-data-segment/two-stream contract; see the
-#              oracle's LEG C header). Negative: with the advertised key
-#              removed the same index flips BAD->UNTRUSTED.
+#              form), #2677 (fail-closed index signing) and #6813 (the index
+#              signature is a `.SIGN.RSA256.` SHA-256 one, no SHA-1 member).
+#              C4 (real `apk add` with NO --allow-untrusted) verifies the
+#              served signature. Negative: with the advertised key removed
+#              the same index is UNTRUSTED.
 #   D  helm  — gates #2640/#2680 (.prov stored AND served at <chart>.tgz.prov):
 #              real `helm pull --verify` succeeds against the AK repo.
 #              Control: the same chart pulls without --verify.
 #
 # Every leg keeps a discrimination control (verification-OFF / local-index /
 # no-verify control installs), so a future red is attributable to SIGNING and
-# not plumbing. Outside the C4 pin, a red here means a merged fix regressed;
-# the C4 pin fails loudly the moment the apk signature defect is fixed
-# (telling you to remove the pin).
+# not plumbing. A red here means a merged fix regressed.
 #
 # HARNESS DEPENDENCY: `gpg` on the host running the oracle (LEG A's crypto-level
 # verify + tamper discrimination). It is a hard preflight failure, not a skip —
@@ -65,6 +61,7 @@
 # admin user; the base default (ON) would throttle them. The base default stays
 # ON (design 2.2, same rationale as the native-client / format-conformance
 # tiers). A tier that must disable a shipped control does so explicitly.
+COVERS="6813"
 PROFILES="storage.filesystem client.apt client.dnf client.apk client.helm"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
