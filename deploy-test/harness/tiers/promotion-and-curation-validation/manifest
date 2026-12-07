@@ -33,8 +33,10 @@
 # THE PRIMITIVES
 #   #4204  ALTER TABLE artifact_health_scores RENAME (restored by the oracle
 #          and by an exit handler): the gate row is readable, the score read
-#          errors. A min_health_score 0 block gate on the staging repository,
-#          which always passes once the table is back.
+#          errors. A block gate on the staging repository whose only
+#          condition (max_critical_issues 1000000) always passes once the
+#          table is back. Not min_health_score 0: since #5656 (1.13.0) an
+#          unrated artifact fails every health minimum.
 #   #4251  curation_packages rows seeded directly (the publisher signal reads
 #          only the metadata blob), then POST /curation/packages/re-evaluate.
 #   #4506  Remotes warmed (cached) before the policies are attached; one

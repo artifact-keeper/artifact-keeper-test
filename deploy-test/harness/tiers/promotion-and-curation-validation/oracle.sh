@@ -118,8 +118,12 @@ A_G3="$(upload "$S_G" "g/g3.txt" "$W/g3.txt")"
 A_N1="$(upload "$S_N" "n/n1.txt" "$W/n1.txt")"
 for f in u1 u2 u3; do [ -n "$(upload "$UP" "f/${f}.txt" "$W/${f}.txt")" ] || fail_g "upstream upload ${f} failed"; done
 for v in A_G1 A_G2 A_G3 A_N1; do [ -n "${!v}" ] || fail_g "upload for ${v} returned no artifact id"; done
-# min_health_score 0 always passes: the gate EXISTS, so evaluation has to
-# read the artifact's health score, which is what the fault below breaks.
+# The gate EXISTS, so evaluation has to read the artifact's health score row,
+# which is what the fault below breaks. Its one condition is a critical-issue
+# ceiling no upload here reaches, so it always passes once the table is back.
+# It used to be min_health_score 0, but since artifact-keeper#5656 (1.13.0) an
+# unrated artifact (nothing scored, as for these generic uploads) does not meet
+# any health minimum, 0 included, so that gate refused the control promotion.
 # From 1.12 (#4994) a gate created without accepted_grade_status defaults to
 # `rated` and also refuses a repository that is not fully assessed; this
 # generic staging repository is never scanned, so it stays `unrated` and the
@@ -132,7 +136,7 @@ BACKEND_VER="$(get_backend_version)"
 if [ "$BACKEND_VER" = "unknown" ] || version_ge "$BACKEND_VER" "1.12.0"; then
   GATE_EXTRA=",\"accepted_grade_status\":\"any\""
 fi
-st="$(call POST /api/v1/quality/gates "{\"name\":\"${P}-gate\",\"repository_id\":\"${ID_G}\",\"min_health_score\":0,\"enforce_on_promotion\":true,\"action\":\"block\"${GATE_EXTRA}}" "$W/gate.json")"
+st="$(call POST /api/v1/quality/gates "{\"name\":\"${P}-gate\",\"repository_id\":\"${ID_G}\",\"max_critical_issues\":1000000,\"enforce_on_promotion\":true,\"action\":\"block\"${GATE_EXTRA}}" "$W/gate.json")"
 [ "$st" = "200" ] || [ "$st" = "201" ] || fail_g "quality gate -> HTTP ${st} $(head -c 200 "$W/gate.json")"
 if [ -n "$GATE_EXTRA" ] && [ "$BACKEND_VER" != "unknown" ]; then
   [ "$(jqr '.accepted_grade_status' < "$W/gate.json")" = "any" ] \
