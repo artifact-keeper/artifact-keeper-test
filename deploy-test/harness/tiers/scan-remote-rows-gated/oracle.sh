@@ -16,8 +16,12 @@
 # an artifacts row per fixture in two target Remotes:
 #   T_*  scan_on_proxy, fail_closed
 #   O_*  no scanning (control)
-# pointing at the cached blob (`proxy-cache/...` keys resolve at the shared
-# storage root, so any repository's storage handle reads them). Both target
+# each with its own copy of the cached blob under a key of that Remote's
+# storage (a row of its own, as replication or a publish into the Remote
+# writes). The rows used to point at the seed Remote's `proxy-cache/...` key,
+# but since artifact-keeper#6416/#6433 (1.13.0) a row whose key is a
+# proxy-cache key is served only for the Remote that cached it, after its
+# sidecar gate, so such a row in another Remote is never served. Both target
 # Remotes have an upstream the mock does not serve (`/dtf-rows-none/...`);
 # the oracle asserts the mock saw no request there, so each answer is the
 # stored row's, not a proxied fetch.
@@ -101,6 +105,24 @@ cleanup() {
 add_exit_handler "cleanup"
 
 psql_q() { docker exec "$DB_CONTAINER" psql -U registry -d artifact_registry -tAc "$1" 2>/dev/null | tr -d '[:space:]'; }
+BACKEND_CTR="${DB_CONTAINER%-db}-backend"
+# own_copy <proxy-cache key> <repository key> <id> <sha256>: copy a cached blob
+# (proxy-cache keys live at the storage root, /data/storage) into the
+# repository's own storage; prints the new key, relative to its storage_path.
+# The backend image has no shell, so the bytes go through `docker cp`.
+own_copy() {
+  local root key stage
+  root=$(psql_q "SELECT storage_path FROM repositories WHERE key='$2'")
+  [ -n "$root" ] || return 1
+  key="dtf-rows/$3/$4"
+  stage="${WORK_DIR}/own/$2"
+  rm -rf "$stage"; mkdir -p "${stage}/dtf-rows/$3"
+  docker cp "${BACKEND_CTR}:/data/storage/$1" "${stage}/${key}" >/dev/null 2>&1 || return 1
+  chmod -R a+rX "$stage"
+  # SRC/. copies the tree's contents and creates the destination if missing.
+  docker cp "${stage}/." "${BACKEND_CTR}:${root}/" >/dev/null 2>&1 || return 1
+  printf '%s' "$key"
+}
 golden_sha() { curl -s --max-time 10 "${MOCK}/__sha256/$1" || true; }
 hits() { curl -s --max-time 10 "${MOCK}/__hits?prefix=$1" | jq -r '.count // empty' 2>/dev/null; }
 
@@ -186,8 +208,9 @@ for line in "${SPECS[@]}"; do
   skey="${ck%|*}"; size="${ck##*|}"
   sum="${S_SUM:-$gold}"
   for tk in "$(gate_key "$S_FMT")" "$(off_key "$S_FMT")"; do
+    tkey=$(own_copy "$skey" "$tk" "$id" "$gold") || { err="${err} copy:${id}:${tk}"; continue; }
     rid=$(psql_q "INSERT INTO artifacts (repository_id, path, name, version, size_bytes, checksum_sha256, content_type, storage_key)
-                  SELECT id, '${S_PATH}', '${S_NAME}', '${S_VER}', ${size}, '${sum}', 'application/octet-stream', '${skey}'
+                  SELECT id, '${S_PATH}', '${S_NAME}', '${S_VER}', ${size}, '${sum}', 'application/octet-stream', '${tkey}'
                   FROM repositories WHERE key='${tk}' RETURNING id")
     [ -n "$rid" ] || err="${err} insert:${id}:${tk}"
   done
