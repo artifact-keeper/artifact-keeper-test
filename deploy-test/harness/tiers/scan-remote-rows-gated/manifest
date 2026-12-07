@@ -14,9 +14,11 @@
 # archive does not back the requested coordinate is 423 under fail_closed,
 # and a clean row is served 200 with X-AK-Scan: clean.
 #
-# The rows are seeded by pulling each fixture through an unscanned Remote and
-# recording an artifacts row in the target Remotes that points at that cached
-# blob (proxy-cache keys resolve at the shared storage root). The target
+# The rows are seeded by pulling each fixture through an unscanned Remote,
+# copying the cached blob into each target Remote's own storage and recording
+# an artifacts row there that points at the copy. (Before 1.13.0 the rows
+# pointed at the seed Remote's proxy-cache key; since #6416/#6433 such a row
+# is served only for the Remote that cached it.) The target
 # Remotes' upstream is a path the mock does not serve, and the oracle checks
 # it got no request, so every answer below comes from the stored row.
 #
