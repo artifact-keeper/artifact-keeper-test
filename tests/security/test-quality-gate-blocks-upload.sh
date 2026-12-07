@@ -1,34 +1,44 @@
 #!/usr/bin/env bash
-# test-quality-gate-blocks-upload.sh -- Quality gate BLOCKS on violation E2E test
+# test-quality-gate-blocks-upload.sh -- a blocking quality gate refuses the
+# promotion of an artifact that fails it, and allows it once the gate passes.
 #
-# Covers Epic 2 sub-task 2.16 (artifact-keeper-test#67): strengthens the
-# existing test-quality-gate-enforcement.sh by adding load-bearing assertions
-# that prove the gate actually BLOCKS the downstream operation when a
-# critical CVE is present, and ALLOWS the same operation when the gate is
-# loosened.
+# Covers Epic 2 sub-task 2.16 (artifact-keeper-test#67): the gate must actually
+# BLOCK the downstream operation, not only report a violation. The operation a
+# quality gate guards is promotion (enforce_on_promotion); a gate-blocked
+# promotion is HTTP 409 (artifact-keeper#1376, #1382).
 #
 # Flow:
-#   1. Create a strict quality gate with max_critical_issues:0 (and high=0)
-#      bound to a staging repo.
-#   2. Upload a known-vulnerable lodash 4.17.4 fixture (CVE-2019-10744,
-#      CVSS 9.1) and wait for the scan to complete.
-#   3. Call POST /quality/gates/evaluate/{artifact_id}; assert the response
-#      reports passed=false AND a non-empty violation list mentioning
-#      critical / high severity. This is the load-bearing assertion for
-#      "the gate said BLOCK".
-#   4. Attempt a promotion of the same artifact to a release repo and
-#      assert the API returns a quality-gate-violation status code
-#      (403 / 409 / 422 are all acceptable; 5xx and 2xx are both failures).
-#   5. PUT the gate to LOOSEN it (max_critical_issues:1000, max_high:1000);
-#      re-evaluate and assert passed=true. Then retry the same promotion
-#      and assert it now SUCCEEDS (2xx).
+#   1. Upload a plain generic file to a local staging repo and wait for its
+#      quality check to record a health row (the gate is only evaluated for an
+#      artifact that has one; without it promotion skips the gate by design,
+#      artifact-keeper#4156).
+#   2. Create a gate with action:block whose only condition is
+#      required_checks:["helm_lint"]. The Helm lint check runs only for Helm
+#      charts, so it never completes for a generic file and the gate fails on
+#      every supported line, for the reason the gate itself reports.
+#   3. POST /quality/gates/evaluate/{id}: passed=false with a required_checks
+#      violation naming helm_lint.
+#   4. Promote to a release repo: refused with 403/409/422. A 2xx, even one
+#      that reports promoted=false for some other policy, is a failure: the
+#      gate must refuse it on its own.
+#   5. PUT required_checks:[] (the same gate, loosened), re-evaluate:
+#      passed=true. Promote again: 2xx with promoted=true, and the artifact is
+#      in the release repo.
 #
-# Notes on backend-version skew:
-#   The promotion endpoint may not be wired to quality-gate enforcement on
-#   every backend version. If the strict promotion attempt returns 2xx, the
-#   test marks that specific assertion as skip with a precise reason. The
-#   evaluate-says-violation assertion is the primary contract and runs
-#   unconditionally.
+# Why this condition (#1020, artifact-keeper#6485):
+#   The earlier version uploaded a lodash 4.17.4 tarball and expected
+#   max_critical_issues:0 / max_high_issues:0 to fail on its CVE. The gate's
+#   issue counts are quality-check issues, never scan findings, so it only
+#   failed because the metadata check graded every generic file F with high
+#   issues. 1.13.0 stopped scoring generic files on metadata (#5656), the gate
+#   passed, and the CVE then made the default CVE policy answer the promotion
+#   with 200 promoted=false, which also hid that the "promotion succeeds after
+#   the gate is loosened" step never promoted anything. A required check that
+#   cannot run for the format is part of the gate's contract on 1.11, 1.12 and
+#   1.13 alike, does not depend on scoring, scans or timing, and can be
+#   loosened by PUT (a min_* threshold cannot be cleared that way: PUT keeps a
+#   null field's old value). The file carries no CVE, so no other policy can
+#   refuse the promotion and the 409 is the gate's.
 
 set -euo pipefail
 source "$(dirname "$0")/../lib/common.sh"
@@ -40,15 +50,15 @@ setup_workdir
 STAGING_KEY="qgb-stage-${RUN_ID}"
 RELEASE_KEY="qgb-release-${RUN_ID}"
 GATE_NAME="qgate-strict-${RUN_ID}"
-PACKAGE_NAME="lodash-qgate-fixture"
-PACKAGE_VERSION="1.0.0"
-TARBALL_NAME="${PACKAGE_NAME}-${PACKAGE_VERSION}.tgz"
-ARTIFACT_PATH="${PACKAGE_NAME}/${PACKAGE_VERSION}/${TARBALL_NAME}"
-SCAN_TIMEOUT="${SCAN_TIMEOUT:-180}"
+ARTIFACT_PATH="qgate-fixture/1.0.0/qgate-fixture-${RUN_ID}.txt"
+# The check the gate requires: Helm lint, which the backend runs only for
+# repositories of format helm.
+REQUIRED_CHECK="helm_lint"
+HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-90}"
 GATE_ID=""
+STAGING_ID=""
 ARTIFACT_ID=""
-SCAN_ID=""
-SCANNER_AVAILABLE=true
+HEALTH_READY=false
 
 cleanup() {
   if [ -n "$GATE_ID" ]; then
@@ -65,8 +75,30 @@ cleanup() {
 }
 add_exit_handler 'cleanup'
 
+# evaluate_gate OUTFILE -> prints the HTTP status ("000" if no response)
+evaluate_gate() {
+  local code
+  # shellcheck disable=SC2086
+  code=$(curl -s -o "$1" -w '%{http_code}' $CURL_TIMEOUT \
+    -X POST -H "$(auth_header)" -H "Content-Type: application/json" -d '{}' \
+    "${BASE_URL}/api/v1/quality/gates/evaluate/${ARTIFACT_ID}") || code="000"
+  echo "$code"
+}
+
+# promote OUTFILE -> prints the HTTP status ("000" if no response)
+promote() {
+  local payload code
+  payload=$(jq -n --arg t "$RELEASE_KEY" '{target_repository:$t}')
+  # shellcheck disable=SC2086
+  code=$(curl -s -o "$1" -w '%{http_code}' $CURL_TIMEOUT \
+    -X POST -H "$(auth_header)" -H "Content-Type: application/json" -d "$payload" \
+    "${BASE_URL}/api/v1/promotion/repositories/${STAGING_KEY}/artifacts/${ARTIFACT_ID}/promote") \
+    || code="000"
+  echo "$code"
+}
+
 # ---------------------------------------------------------------------------
-# Create staging + release repos.
+# Repositories and the artifact.
 # ---------------------------------------------------------------------------
 
 begin_test "Create staging repo"
@@ -79,74 +111,18 @@ else
 fi
 
 begin_test "Create release repo"
-if ! create_local_repo "$RELEASE_KEY" "generic"; then
-  fail "could not create release repo"
-else
-  pass
-fi
+if create_local_repo "$RELEASE_KEY" "generic"; then pass
+else fail "could not create release repo"; fi
 
-# ---------------------------------------------------------------------------
-# Create the STRICT quality gate (max_critical=0, max_high=0).
-# ---------------------------------------------------------------------------
-
-begin_test "Create strict quality gate (max_critical=0, max_high=0)"
-if [ -z "${STAGING_ID:-}" ]; then
-  skip "no staging repo id"
-else
-  gate_payload=$(jq -n \
-    --arg name "$GATE_NAME" \
-    --arg desc "Strict E2E gate ${RUN_ID}" \
-    --arg rid "$STAGING_ID" \
-    '{name:$name, description:$desc,
-      max_critical_issues:0,
-      max_high_issues:0,
-      repository_id:$rid,
-      enabled:true,
-      action:"block"}')
-  # shellcheck disable=SC2086
-  gpost_status=$(curl -s -o "${WORK_DIR}/gate.json" -w '%{http_code}' $CURL_TIMEOUT \
-    -X POST -H "$(auth_header)" -H "Content-Type: application/json" \
-    -d "$gate_payload" \
-    "${BASE_URL}/api/v1/quality/gates") || gpost_status="000"
-  if [[ ! "$gpost_status" =~ ^2[0-9][0-9]$ ]]; then
-    fail "POST /quality/gates returned HTTP ${gpost_status}" "body: $(head -c 400 "${WORK_DIR}/gate.json")"
-  else
-    GATE_ID=$(jq -er '.id // empty' < "${WORK_DIR}/gate.json" 2>/dev/null || true)
-    if [ -n "$GATE_ID" ]; then pass; else fail "gate POST returned no id"; fi
-  fi
-fi
-
-# ---------------------------------------------------------------------------
-# Build & upload the known-vulnerable fixture.
-# ---------------------------------------------------------------------------
-
-begin_test "Build lodash 4.17.4 fixture (critical CVE-2019-10744)"
-mkdir -p "${WORK_DIR}/pkg"
-cat > "${WORK_DIR}/pkg/package.json" <<'EOF'
-{ "name": "lodash-qgate-fixture", "version": "1.0.0",
-  "dependencies": { "lodash": "4.17.4" } }
-EOF
-cat > "${WORK_DIR}/pkg/package-lock.json" <<'EOF'
-{ "name": "lodash-qgate-fixture", "version": "1.0.0",
-  "lockfileVersion": 2, "requires": true,
-  "packages": {
-    "": { "name": "lodash-qgate-fixture", "version": "1.0.0",
-          "dependencies": { "lodash": "4.17.4" } },
-    "node_modules/lodash": { "version": "4.17.4",
-      "resolved": "https://registry.npmjs.org/lodash/-/lodash-4.17.4.tgz",
-      "integrity": "sha1-eCA6TRwyLuHBHJgwGu1myF0sR4U=" } } }
-EOF
-if tar -czf "${WORK_DIR}/${TARBALL_NAME}" -C "${WORK_DIR}" pkg 2>/dev/null; then pass
-else fail "could not build fixture"; fi
-
-begin_test "Upload fixture to staging repo"
+begin_test "Upload a generic file to the staging repo"
+printf 'quality gate fixture %s\n' "$RUN_ID" > "${WORK_DIR}/fixture.txt"
 # shellcheck disable=SC2086
-upload_status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
-  -X PUT -H "$(auth_header)" -H "Content-Type: application/gzip" \
-  --data-binary "@${WORK_DIR}/${TARBALL_NAME}" \
+upload_status=$(curl -s -o "${WORK_DIR}/upload.json" -w '%{http_code}' $CURL_TIMEOUT \
+  -X PUT -H "$(auth_header)" -H "Content-Type: text/plain" \
+  --data-binary "@${WORK_DIR}/fixture.txt" \
   "${BASE_URL}/api/v1/repositories/${STAGING_KEY}/artifacts/${ARTIFACT_PATH}") || upload_status="000"
 if [ "$upload_status" = "200" ] || [ "$upload_status" = "201" ]; then pass
-else fail "upload returned ${upload_status}"; fi
+else fail "upload returned ${upload_status}" "body: $(head -c 400 "${WORK_DIR}/upload.json")"; fi
 
 begin_test "Resolve artifact_id"
 # shellcheck disable=SC2086
@@ -158,124 +134,142 @@ if [ "$lookup_status" = "200" ]; then
 fi
 if [ -n "$ARTIFACT_ID" ]; then pass; else fail "could not resolve artifact_id (HTTP ${lookup_status})"; fi
 
-begin_test "Trigger scan and wait for completion"
+# The upload queues the artifact's quality check, which writes its health row.
+# Wait for it; if it has not landed after a third of the budget, queue the
+# check again once (it is idempotent) and keep waiting.
+begin_test "Artifact has a health row (quality check ran)"
 if [ -z "$ARTIFACT_ID" ]; then
   skip "no artifact_id"
 else
-  rc=0
-  SCAN_ID=$(trigger_and_wait_scan "$ARTIFACT_ID" "$SCAN_TIMEOUT") || rc=$?
-  case "$rc" in
-    0) pass ;;
-    2) SCANNER_AVAILABLE=false; skip "scanner unavailable (rc=2)" ;;
-
-    3) fail "scan accepted but did not reach a terminal state within ${SCAN_TIMEOUT}s (stuck running)" ;;
-
-    *) fail "scan trigger failed (rc=$rc)" ;;
-  esac
+  waited=0
+  retriggered=false
+  health_status="000"
+  while [ "$waited" -lt "$HEALTH_TIMEOUT" ]; do
+    # shellcheck disable=SC2086
+    health_status=$(curl -s -o "${WORK_DIR}/health.json" -w '%{http_code}' $CURL_TIMEOUT \
+      -H "$(auth_header)" \
+      "${BASE_URL}/api/v1/quality/health/artifacts/${ARTIFACT_ID}") || health_status="000"
+    if [ "$health_status" = "200" ]; then
+      HEALTH_READY=true
+      break
+    fi
+    if ! $retriggered && [ "$waited" -ge $(( HEALTH_TIMEOUT / 3 )) ]; then
+      api_post "/api/v1/quality/checks/trigger" \
+        "$(jq -n --arg a "$ARTIFACT_ID" '{artifact_id:$a}')" >/dev/null 2>&1 || true
+      retriggered=true
+    fi
+    sleep 2
+    waited=$(( waited + 2 ))
+  done
+  if $HEALTH_READY; then
+    pass
+  else
+    fail "no health row for the artifact after ${HEALTH_TIMEOUT}s (last HTTP ${health_status}); a gate cannot be evaluated without it" \
+      "body: $(head -c 400 "${WORK_DIR}/health.json" 2>/dev/null)"
+  fi
 fi
 
 # ---------------------------------------------------------------------------
-# 2.16.a -- Load-bearing: evaluate the strict gate -> passed=false +
-# a violation row mentions critical or high severity.
+# The strict gate: action block, one required check that cannot run for a
+# generic file.
 # ---------------------------------------------------------------------------
 
-begin_test "Strict gate evaluates as VIOLATED (passed=false)"
-if [ -z "$GATE_ID" ] || ! $SCANNER_AVAILABLE || [ -z "$ARTIFACT_ID" ]; then
-  skip "missing gate, scanner, or artifact"
+begin_test "Create blocking gate requiring the ${REQUIRED_CHECK} check"
+if [ -z "$STAGING_ID" ]; then
+  skip "no staging repo id"
 else
+  gate_payload=$(jq -n \
+    --arg name "$GATE_NAME" \
+    --arg desc "Strict E2E gate ${RUN_ID}" \
+    --arg rid "$STAGING_ID" \
+    --arg chk "$REQUIRED_CHECK" \
+    '{name:$name, description:$desc,
+      required_checks:[$chk],
+      repository_id:$rid,
+      enforce_on_promotion:true,
+      is_enabled:true,
+      action:"block"}')
   # shellcheck disable=SC2086
-  eval_status=$(curl -s -o "${WORK_DIR}/eval.json" -w '%{http_code}' $CURL_TIMEOUT \
+  gpost_status=$(curl -s -o "${WORK_DIR}/gate.json" -w '%{http_code}' $CURL_TIMEOUT \
     -X POST -H "$(auth_header)" -H "Content-Type: application/json" \
-    -d '{}' \
-    "${BASE_URL}/api/v1/quality/gates/evaluate/${ARTIFACT_ID}") || eval_status="000"
-  if [[ ! "$eval_status" =~ ^2[0-9][0-9]$ ]]; then
-    fail "evaluate returned HTTP ${eval_status}" "body: $(head -c 400 "${WORK_DIR}/eval.json")"
+    -d "$gate_payload" \
+    "${BASE_URL}/api/v1/quality/gates") || gpost_status="000"
+  if [[ ! "$gpost_status" =~ ^2[0-9][0-9]$ ]]; then
+    fail "POST /quality/gates returned HTTP ${gpost_status}" "body: $(head -c 400 "${WORK_DIR}/gate.json")"
   else
-    body=$(cat "${WORK_DIR}/eval.json")
-    is_passed=$(echo "$body" | jq -r 'if .passed == null then "" else (.passed|tostring) end')
-    # Load-bearing: at least one violation row must be present. A body-wide
-    # grep for "critical|high" would also match echoed policy-threshold field
-    # names (e.g. "max_critical_issues":0) and pass on a backend that
-    # returned passed=false for an unrelated reason.
-    viol_count=$(echo "$body" | jq -r '
-      [ (.violations // .violated_rules // .failed_rules // .failures // [])[]? ]
-      | length' 2>/dev/null || echo "0")
-    if [ "$is_passed" != "false" ]; then
-      fail "strict gate reported passed='${is_passed}', expected false" "body: $(echo "$body" | head -c 600)"
-    elif [ "${viol_count:-0}" -lt 1 ]; then
-      fail "strict gate passed=false but no violations[] row recorded (correlative-not-causal failure mode)" "body: $(echo "$body" | head -c 600)"
+    GATE_ID=$(jq -er '.id // empty' < "${WORK_DIR}/gate.json" 2>/dev/null || true)
+    gate_action=$(jq -r '.action // empty' < "${WORK_DIR}/gate.json")
+    if [ -z "$GATE_ID" ]; then
+      fail "gate POST returned no id"
+    elif [ "$gate_action" != "block" ]; then
+      fail "gate stored action='${gate_action}', expected block" "body: $(head -c 400 "${WORK_DIR}/gate.json")"
     else
       pass
     fi
   fi
 fi
 
-# ---------------------------------------------------------------------------
-# 2.16.b -- Promotion of the violating artifact is REJECTED.
-#
-# The promotion endpoint is POST /api/v1/promotion/repositories/{repo_key}
-# /artifacts/{artifact_id}/promote with {target_repository}. Documented
-# violation codes: 403 (forbidden by policy) or 409 (gate conflict).
-# Some backends use 422 (unprocessable). 2xx with the strict gate in
-# place is the BUG this test catches.
-# ---------------------------------------------------------------------------
+READY=false
+if [ -n "$GATE_ID" ] && [ -n "$ARTIFACT_ID" ] && $HEALTH_READY; then READY=true; fi
 
-begin_test "Promotion of violating artifact is rejected (403/409/422)"
-if [ -z "$GATE_ID" ] || ! $SCANNER_AVAILABLE || [ -z "$ARTIFACT_ID" ]; then
-  skip "missing gate, scanner, or artifact"
+begin_test "Strict gate evaluates as VIOLATED on the missing required check"
+if ! $READY; then
+  skip "missing gate, artifact or health row (failed above)"
 else
-  promo_payload=$(jq -n --arg t "$RELEASE_KEY" '{target_repository:$t}')
-  # shellcheck disable=SC2086
-  promo_status=$(curl -s -o "${WORK_DIR}/promo.json" -w '%{http_code}' $CURL_TIMEOUT \
-    -X POST -H "$(auth_header)" -H "Content-Type: application/json" \
-    -d "$promo_payload" \
-    "${BASE_URL}/api/v1/promotion/repositories/${STAGING_KEY}/artifacts/${ARTIFACT_ID}/promote") \
-    || promo_status="000"
-  STRICT_PROMO_LANDED=0
-  case "$promo_status" in
-    403|409|422)
+  eval_status=$(evaluate_gate "${WORK_DIR}/eval.json")
+  body=$(cat "${WORK_DIR}/eval.json")
+  if [[ ! "$eval_status" =~ ^2[0-9][0-9]$ ]]; then
+    fail "evaluate returned HTTP ${eval_status}" "body: $(echo "$body" | head -c 400)"
+  else
+    is_passed=$(echo "$body" | jq -r 'if .passed == null then "" else (.passed|tostring) end')
+    # Load-bearing: the violation is the one this gate's condition produces,
+    # not any passed=false.
+    req_viol=$(echo "$body" | jq -r --arg c "$REQUIRED_CHECK" '
+      [ (.violations // [])[]?
+        | select(.rule == "required_checks"
+                 and ((.expected // "") + " " + (.message // "") | contains($c))) ]
+      | length' 2>/dev/null || echo "0")
+    if [ "$is_passed" != "false" ]; then
+      fail "strict gate reported passed='${is_passed}', expected false" "body: $(echo "$body" | head -c 600)"
+    elif [ "${req_viol:-0}" -lt 1 ]; then
+      fail "strict gate passed=false but no required_checks violation naming ${REQUIRED_CHECK}" \
+        "body: $(echo "$body" | head -c 600)"
+    else
       pass
-      ;;
-    2*)
-      # Promotion succeeded despite a violating gate. This is the failure
-      # mode #2.16 exists to catch. If the backend simply does not wire
-      # promotion to gate enforcement at this version, mark skip with a
-      # precise reason rather than fail; the evaluate-says-violation
-      # assertion above is the primary contract.
-      if grep -qi 'gate\|violation\|critical' "${WORK_DIR}/promo.json" 2>/dev/null; then
-        fail "promotion returned ${promo_status} with gate-related body; contract requires 403/409/422" \
-"body: $(head -c 400 "${WORK_DIR}/promo.json")"
-      else
-        STRICT_PROMO_LANDED=1
-        skip "promotion returned ${promo_status}; backend does not appear to wire promotion to quality-gate evaluation at this version"
-      fi
-      ;;
-    404)
-      skip "promotion endpoint /api/v1/promotion/.../promote returned 404 on this backend"
-      ;;
+    fi
+  fi
+fi
+
+begin_test "Promotion of the violating artifact is refused (403/409/422)"
+if ! $READY; then
+  skip "missing gate, artifact or health row (failed above)"
+else
+  promo_status=$(promote "${WORK_DIR}/promo.json")
+  case "$promo_status" in
+    403|409|422) pass ;;
     *)
-      fail "promotion returned unexpected HTTP ${promo_status}; expected 403/409/422 (rejected by gate)" \
-"body: $(head -c 400 "${WORK_DIR}/promo.json")"
+      fail "promotion returned HTTP ${promo_status}; a blocking gate that fails must refuse it with 403/409/422" \
+        "body: $(head -c 400 "${WORK_DIR}/promo.json")"
       ;;
   esac
 fi
 
 # ---------------------------------------------------------------------------
-# 2.16.c -- Loosen the gate, re-evaluate, assert passed=true.
+# Loosen the same gate; the same promotion now goes through.
 # ---------------------------------------------------------------------------
 
-begin_test "PUT loosens gate (max_critical=1000, max_high=1000)"
+begin_test "PUT loosens the gate (required_checks:[])"
 if [ -z "$GATE_ID" ]; then
   skip "no gate id"
 else
   loose_payload=$(jq -n \
     --arg name "$GATE_NAME" \
-    --arg rid "${STAGING_ID:-}" \
+    --arg rid "$STAGING_ID" \
     '{name:$name, description:"loosened",
-      max_critical_issues:1000,
-      max_high_issues:1000,
+      required_checks:[],
       repository_id:$rid,
-      enabled:true,
+      enforce_on_promotion:true,
+      is_enabled:true,
       action:"block"}')
   # shellcheck disable=SC2086
   put_status=$(curl -s -o "${WORK_DIR}/gate-put.json" -w '%{http_code}' $CURL_TIMEOUT \
@@ -284,63 +278,50 @@ else
     "${BASE_URL}/api/v1/quality/gates/${GATE_ID}") || put_status="000"
   if [[ ! "$put_status" =~ ^2[0-9][0-9]$ ]]; then
     fail "PUT returned HTTP ${put_status}" "body: $(head -c 400 "${WORK_DIR}/gate-put.json")"
+  elif [ "$(jq -r '(.required_checks // ["?"]) | length' < "${WORK_DIR}/gate-put.json")" != "0" ]; then
+    fail "PUT did not clear required_checks" "body: $(head -c 400 "${WORK_DIR}/gate-put.json")"
   else
     pass
   fi
 fi
 
 begin_test "Loosened gate evaluates as PASSED (passed=true)"
-if [ -z "$GATE_ID" ] || ! $SCANNER_AVAILABLE || [ -z "$ARTIFACT_ID" ]; then
-  skip "missing gate, scanner, or artifact"
+if ! $READY; then
+  skip "missing gate, artifact or health row (failed above)"
 else
-  # shellcheck disable=SC2086
-  eval2_status=$(curl -s -o "${WORK_DIR}/eval2.json" -w '%{http_code}' $CURL_TIMEOUT \
-    -X POST -H "$(auth_header)" -H "Content-Type: application/json" \
-    -d '{}' \
-    "${BASE_URL}/api/v1/quality/gates/evaluate/${ARTIFACT_ID}") || eval2_status="000"
+  eval2_status=$(evaluate_gate "${WORK_DIR}/eval2.json")
+  body2=$(cat "${WORK_DIR}/eval2.json")
+  is_passed=$(echo "$body2" | jq -r 'if .passed == null then "" else (.passed|tostring) end')
   if [[ ! "$eval2_status" =~ ^2[0-9][0-9]$ ]]; then
-    fail "re-evaluate returned HTTP ${eval2_status}"
+    fail "re-evaluate returned HTTP ${eval2_status}" "body: $(echo "$body2" | head -c 400)"
+  elif [ "$is_passed" != "true" ]; then
+    fail "loosened gate reported passed='${is_passed}', expected true" "body: $(echo "$body2" | head -c 400)"
   else
-    body2=$(cat "${WORK_DIR}/eval2.json")
-    is_passed=$(echo "$body2" | jq -r 'if .passed == null then "" else (.passed|tostring) end')
-    if [ "$is_passed" != "true" ]; then
-      fail "loosened gate reported passed='${is_passed}', expected true" "body: $(echo "$body2" | head -c 400)"
-    else
-      pass
-    fi
+    pass
   fi
 fi
 
-begin_test "Promotion succeeds after gate loosened"
-if [ -z "$GATE_ID" ] || ! $SCANNER_AVAILABLE || [ -z "$ARTIFACT_ID" ]; then
-  skip "missing gate, scanner, or artifact"
+begin_test "Promotion succeeds after the gate is loosened (promoted=true)"
+if ! $READY; then
+  skip "missing gate, artifact or health row (failed above)"
 else
-  promo_payload=$(jq -n --arg t "$RELEASE_KEY" '{target_repository:$t}')
+  promo2_status=$(promote "${WORK_DIR}/promo2.json")
+  promoted=$(jq -r 'if .promoted == null then "" else (.promoted|tostring) end' \
+    < "${WORK_DIR}/promo2.json" 2>/dev/null || echo "")
   # shellcheck disable=SC2086
-  promo2_status=$(curl -s -o "${WORK_DIR}/promo2.json" -w '%{http_code}' $CURL_TIMEOUT \
-    -X POST -H "$(auth_header)" -H "Content-Type: application/json" \
-    -d "$promo_payload" \
-    "${BASE_URL}/api/v1/promotion/repositories/${STAGING_KEY}/artifacts/${ARTIFACT_ID}/promote") \
-    || promo2_status="000"
-  case "$promo2_status" in
-    2*) pass ;;
-    404) skip "promotion endpoint not present on this backend" ;;
-    409|422)
-      # If the strict-gate promotion already landed (the backend doesn't wire
-      # promotion to gate enforcement), the artifact is already in RELEASE_KEY
-      # and a second promotion will conflict. That's not a regression of the
-      # loosened-gate assertion — it's the expected state given the skip
-      # branch above.
-      if [ "${STRICT_PROMO_LANDED:-0}" = "1" ]; then
-        skip "artifact already in release repo from strict-gate promotion (backend does not wire gate enforcement; HTTP ${promo2_status} is expected)"
-      else
-        fail "promotion after loosened gate returned HTTP ${promo2_status}; expected 2xx" \
-"body: $(head -c 400 "${WORK_DIR}/promo2.json")"
-      fi
-      ;;
-    *)  fail "promotion after loosened gate returned HTTP ${promo2_status}; expected 2xx" \
-"body: $(head -c 400 "${WORK_DIR}/promo2.json")" ;;
-  esac
+  landed_status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT -H "$(auth_header)" \
+    "${BASE_URL}/api/v1/repositories/${RELEASE_KEY}/artifacts/${ARTIFACT_PATH}") || landed_status="000"
+  if [[ ! "$promo2_status" =~ ^2[0-9][0-9]$ ]]; then
+    fail "promotion after the gate was loosened returned HTTP ${promo2_status}; expected 2xx" \
+      "body: $(head -c 400 "${WORK_DIR}/promo2.json")"
+  elif [ "$promoted" != "true" ]; then
+    fail "promotion returned ${promo2_status} but promoted='${promoted}'" \
+      "body: $(head -c 400 "${WORK_DIR}/promo2.json")"
+  elif [ "$landed_status" != "200" ]; then
+    fail "promotion reported promoted=true but the artifact is not in ${RELEASE_KEY} (HTTP ${landed_status})"
+  else
+    pass
+  fi
 fi
 
 end_suite
