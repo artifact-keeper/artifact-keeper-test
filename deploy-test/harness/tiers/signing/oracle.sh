@@ -697,14 +697,20 @@ else
   fail "skipped: prior step failed"
 fi
 
-begin_test "C2: the served APKINDEX.tar.gz carries a .SIGN.RSA member (signing IS attempted)"
+# C2 also pins the digest (#6813): `.SIGN.RSA256.` tells apk to verify SHA-256,
+# a `.SIGN.RSA.` member would be a SHA-1 signature.
+begin_test "C2: the served APKINDEX.tar.gz carries a .SIGN.RSA256 member and no SHA-1 .SIGN.RSA member"
 if [ "$C_OK" = "1" ]; then
   curl -s --max-time 30 -H "$(format_auth_header)" -o "${WORK_DIR}/APKINDEX.tar.gz" \
     "${BASE_URL}/alpine/${APK_REPO}/${APK_BRANCH}/${APK_REPOSITORY}/${APK_ARCH}/APKINDEX.tar.gz" 2>/dev/null
   entries="$(tar tzf "${WORK_DIR}/APKINDEX.tar.gz" 2>/dev/null | tr '\n' ' ' || true)"
   echo "  tar members: ${entries}"
-  if printf '%s' "$entries" | grep -q '.SIGN.RSA'; then pass; else
-    fail "the AK-served APKINDEX has no .SIGN.RSA member; the index is unsigned despite an attached key" "$entries"
+  if ! printf '%s' "$entries" | grep -q '\.SIGN\.RSA256\.artifact-keeper\.rsa\.pub'; then
+    fail "the AK-served APKINDEX has no .SIGN.RSA256 member; it is unsigned or signed with SHA-1 (#6813)" "$entries"
+  elif printf '%s' "$entries" | grep -q '\.SIGN\.RSA\.'; then
+    fail "the AK-served APKINDEX still carries a SHA-1 .SIGN.RSA member (#6813)" "$entries"
+  else
+    pass
   fi
 else
   fail "skipped: prior step failed"
@@ -749,9 +755,9 @@ test -f /usr/share/dtf-signed/marker.txt
 # C4 — formerly the one remaining KNOWN-RED pin. The pin fired ("now PASSES")
 # on ak-backend:main-2f08663f: real apk verifies AK's index signature against
 # the advertised key and installs, so C4 is now a plain green assertion like
-# every other leg. A red here means the .SIGN.RSA framing has regressed.
+# every other leg. A red here means the .SIGN.RSA256 framing has regressed.
 green_step "C4: REAL \`apk add\` WITHOUT --allow-untrusted verifies AK's index signature and installs" \
-           "the APKINDEX .SIGN.RSA digest/framing fix" \
+           "the APKINDEX .SIGN.RSA256 digest/framing fix" \
            _c4_apk_trusted_add
 
 begin_test "C5: control — the SAME .apk installs from a correctly-formed local index (plumbing sanity; keeps a future C4 red attributable to AK's INDEX)"
