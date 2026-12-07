@@ -59,6 +59,7 @@ GATE_ID=""
 STAGING_ID=""
 ARTIFACT_ID=""
 HEALTH_READY=false
+require_wait_budget "$HEALTH_TIMEOUT" "health row wait"
 
 cleanup() {
   if [ -n "$GATE_ID" ]; then
@@ -83,6 +84,16 @@ evaluate_gate() {
     -X POST -H "$(auth_header)" -H "Content-Type: application/json" -d '{}' \
     "${BASE_URL}/api/v1/quality/gates/evaluate/${ARTIFACT_ID}") || code="000"
   echo "$code"
+}
+
+# health_row_present: the artifact's health row exists (GET answers 200).
+health_row_present() {
+  local code
+  # shellcheck disable=SC2086
+  code=$(curl -s -o "${WORK_DIR}/health.json" -w '%{http_code}' $CURL_TIMEOUT \
+    -H "$(auth_header)" \
+    "${BASE_URL}/api/v1/quality/health/artifacts/${ARTIFACT_ID}") || code="000"
+  [ "$code" = "200" ]
 }
 
 # promote OUTFILE -> prints the HTTP status ("000" if no response)
@@ -141,31 +152,22 @@ begin_test "Artifact has a health row (quality check ran)"
 if [ -z "$ARTIFACT_ID" ]; then
   skip "no artifact_id"
 else
-  waited=0
-  retriggered=false
-  health_status="000"
-  while [ "$waited" -lt "$HEALTH_TIMEOUT" ]; do
-    # shellcheck disable=SC2086
-    health_status=$(curl -s -o "${WORK_DIR}/health.json" -w '%{http_code}' $CURL_TIMEOUT \
-      -H "$(auth_header)" \
-      "${BASE_URL}/api/v1/quality/health/artifacts/${ARTIFACT_ID}") || health_status="000"
-    if [ "$health_status" = "200" ]; then
+  first_wait=$(( HEALTH_TIMEOUT / 3 ))
+  if wait_until "health row for ${ARTIFACT_ID}" "$first_wait" health_row_present; then
+    HEALTH_READY=true
+  else
+    api_post "/api/v1/quality/checks/trigger" \
+      "$(jq -n --arg a "$ARTIFACT_ID" '{artifact_id:$a}')" >/dev/null 2>&1 || true
+    if wait_until "health row for ${ARTIFACT_ID} (check re-queued)" \
+        "$(( HEALTH_TIMEOUT - first_wait ))" health_row_present; then
       HEALTH_READY=true
-      break
     fi
-    if ! $retriggered && [ "$waited" -ge $(( HEALTH_TIMEOUT / 3 )) ]; then
-      api_post "/api/v1/quality/checks/trigger" \
-        "$(jq -n --arg a "$ARTIFACT_ID" '{artifact_id:$a}')" >/dev/null 2>&1 || true
-      retriggered=true
-    fi
-    sleep 2
-    waited=$(( waited + 2 ))
-  done
+  fi
   if $HEALTH_READY; then
     pass
   else
-    fail "no health row for the artifact after ${HEALTH_TIMEOUT}s (last HTTP ${health_status}); a gate cannot be evaluated without it" \
-      "body: $(head -c 400 "${WORK_DIR}/health.json" 2>/dev/null)"
+    fail "no health row for the artifact after ${HEALTH_TIMEOUT}s; a gate cannot be evaluated without it" \
+      "last answer: $(head -c 400 "${WORK_DIR}/health.json" 2>/dev/null)"
   fi
 fi
 
