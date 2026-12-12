@@ -6,6 +6,11 @@
 # measured from the runner), confirms that uploads and downloads still
 # complete, then removes the delay and proves the request time recovers.
 #
+# The delay can fail the backend's readiness probe, which takes the pod out
+# of the Service until the probe passes again. The suite waits for the pod to
+# be routed to before it times requests, and a request that gets no HTTP
+# answer is reported as such, never as a latency.
+#
 # The backend image has no tc, so the delay is applied from the fault-net
 # container that tests/lib/k8s.sh attaches to the backend pod (same network
 # namespace; artifact-keeper-test#842). A delay that cannot be applied or
@@ -136,6 +141,7 @@ fi
 # ---------------------------------------------------------------------------
 
 begin_test "Remove latency injection"
+READY_AT_REMOVAL=$(k8s_fault_pod_ready "$BACKEND_POD" || true)
 if ! del_out=$(k8s_fault_net_latency_del "$BACKEND_POD" "$IFACE" 2>&1); then
   _k8s_fault_abort "could not remove the netem qdisc from ${IFACE}" "$del_out"
 fi
@@ -145,6 +151,28 @@ if k8s_fault_net "$BACKEND_POD" tc qdisc show dev "$IFACE" 2>&1 | grep -q netem;
 fi
 echo "  netem removed"
 pass
+
+# Under the delay the backend's readiness probe (/readyz, which queries the
+# database and every dependency) can fail often enough for the kubelet to
+# mark the pod NotReady. The Service then has no ready endpoint until the
+# next probe passes, up to one probe period after the delay is gone, and a
+# request through BASE_URL is refused rather than slow. Wait for the pod to
+# be routed to again before timing it, so the check below measures the
+# network path, not the Service's endpoint list.
+begin_test "Backend is routed to again after removing latency"
+RECOVER_TIMEOUT="${K8S_FAULT_RECOVER_TIMEOUT:-90}"
+echo "  Pod ready when the delay was removed: ${READY_AT_REMOVAL:-unknown}"
+_backend_pod_ready() { [ "$(k8s_fault_pod_ready "$BACKEND_POD")" = "true" ]; }
+RECOVER_START=$(date +%s)
+if ! wait_until "backend pod ${BACKEND_POD} ready" "$RECOVER_TIMEOUT" _backend_pod_ready; then
+  fail "backend pod ${BACKEND_POD} did not pass its readiness probe within ${RECOVER_TIMEOUT}s after the delay was removed" \
+    "$(kubectl get pod "$BACKEND_POD" -n "${NAMESPACE}" -o wide 2>&1; kubectl describe pod "$BACKEND_POD" -n "${NAMESPACE}" 2>&1 | tail -20)"
+elif ! _k8s_fault_wait_health; then
+  fail "backend pod ${BACKEND_POD} is ready but ${BASE_URL}/health did not answer 200 within ${K8S_FAULT_HEALTH_TIMEOUT}s"
+else
+  echo "  Pod ready and answering through the Service $(( $(date +%s) - RECOVER_START ))s after removal"
+  pass
+fi
 
 begin_test "Verify normal latency restored"
 FAST_HTTP_MS=$(k8s_fault_http_median_ms "${BASE_URL}/health" 5 || echo 99999)
