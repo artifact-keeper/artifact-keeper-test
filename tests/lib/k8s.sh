@@ -555,21 +555,46 @@ k8s_fault_ping() {
 }
 
 # k8s_fault_http_ms URL: wall time of one GET to URL from the runner, in ms.
+# Prints nothing and returns 1 unless an HTTP answer came back. curl prints
+# time_total even when the connection fails: a Service with no ready
+# endpoint refuses the connect after about 1 s, and that used to be recorded
+# as a 1000 ms request.
 k8s_fault_http_ms() {
-  local t
-  t=$(curl -s -o /dev/null --max-time 30 -w '%{time_total}' "$1" 2>/dev/null || echo "")
-  [ -n "$t" ] || { echo ""; return 1; }
+  local out rc=0 code t
+  out=$(curl -s -o /dev/null --max-time 30 -w '%{http_code} %{time_total}' "$1" 2>/dev/null) || rc=$?
+  code="${out%% *}"
+  t="${out#* }"
+  if [ "$rc" -ne 0 ] || [ -z "$code" ] || [ "$code" = "000" ]; then
+    return 1
+  fi
   awk -v t="$t" 'BEGIN { printf "%d", t * 1000 }'
 }
 
-# k8s_fault_http_median_ms URL N: median of N timings.
+# k8s_fault_http_median_ms URL N: median of N timings. Returns 1, with a
+# note on stderr, when any of the N requests got no HTTP answer: a request
+# that never reached the backend has no latency to report.
 k8s_fault_http_median_ms() {
-  local url="$1" n="$2" i vals=""
+  local url="$1" n="$2" i v vals="" failed=0
   for i in $(seq 1 "$n"); do
-    vals="${vals}$(k8s_fault_http_ms "$url")
+    if v=$(k8s_fault_http_ms "$url"); then
+      vals="${vals}${v}
 "
+    else
+      failed=$(( failed + 1 ))
+    fi
   done
-  printf '%s' "$vals" | grep -E '^[0-9]+$' | sort -n | awk '{ a[NR] = $1 } END { if (NR == 0) exit 1; print a[int((NR + 1) / 2)] }'
+  if [ "$failed" -gt 0 ]; then
+    echo "  ${failed} of ${n} requests to ${url} got no HTTP answer (connection refused or timed out)" >&2
+    return 1
+  fi
+  printf '%s' "$vals" | sort -n | awk '{ a[NR] = $1 } END { if (NR == 0) exit 1; print a[int((NR + 1) / 2)] }'
+}
+
+# k8s_fault_pod_ready POD: prints true when every container of POD is ready
+# (the readiness probe passes, so the Service routes to it), false when not.
+k8s_fault_pod_ready() {
+  kubectl get pod "$1" -n "${NAMESPACE}" -o json 2>/dev/null \
+    | jq -r '(.status.containerStatuses // []) | (length > 0 and all(.ready == true))' 2>/dev/null
 }
 
 # k8s_fault_net_loss_add POD IFACE PERCENT: drop PERCENT% of the packets the
