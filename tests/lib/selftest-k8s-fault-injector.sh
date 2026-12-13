@@ -78,6 +78,12 @@ case "$1 $2" in
     echo 'deployment "artifact-keeper-backend" successfully rolled out' ;;
   "get pods")
     case " $* " in *" -o json "*) cat "$K8S_STUB_PODS" ;; *) echo "stub-pods $*" ;; esac ;;
+  "get pod")
+    if [ "${K8S_STUB_POD_UNREADY:-0}" = 1 ]; then
+      jq '.items[0] | .status.containerStatuses[0].ready = false' "$K8S_STUB_PODS"
+    else
+      jq '.items[0]' "$K8S_STUB_PODS"
+    fi ;;
   "exec "*)
     if [ "$container" = "fault-fs" ] && [ -n "${K8S_STUB_FS_RC:-}" ]; then
       echo "ak-fault: no process has /data/storage mounted" >&2; exit "$K8S_STUB_FS_RC"
@@ -108,6 +114,18 @@ case "$1 $2" in
 esac
 STUB
 chmod +x "$TMP/bin/kubectl"
+
+# Stub curl for the request timings. K8S_STUB_CURL=answer: a 200 in 12 ms.
+# Default: what a Service with no ready endpoint does on the gate's cluster,
+# connection refused after about 1 s, with time_total still printed.
+cat > "$TMP/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+if [ "${K8S_STUB_CURL:-refused}" = answer ]; then
+  printf '200 0.012345'; exit 0
+fi
+printf '000 1.031405'; exit 7
+STUB
+chmod +x "$TMP/bin/curl"
 
 deploy_json() { # file attached(true|false)
   local f="$TMP/$1" c='[{"name":"backend"}]' spn=false
@@ -203,6 +221,27 @@ if run_case "attach: already patched Deployment is reused" 0 "POD=be-new" "$ATTA
 fi
 K8S_STUB_TC_UNKNOWN=1 run_case "latency: a node without sch_netem fails and names the module" 0 "sch_netem" "$ATTACHED" "$PODS_INJ" \
   'if k8s_fault_net_latency_add be-new eth0 500; then echo APPLIED; else echo "NOT APPLIED"; fi; pass'
+
+# A request that got no HTTP answer is not a latency. curl prints time_total
+# even when the connect is refused, and a Service whose only pod is NotReady
+# refuses it after about 1 s: that was recorded as a 1000 ms request.
+K8S_STUB_CURL=answer run_case "timing: an answered request is timed in ms" 0 "MS=12" "$ATTACHED" "$PODS_INJ" \
+  'echo "MS=$(k8s_fault_http_ms http://svc/health)"; pass'
+run_case "timing: a refused request returns 1 and prints no time" 0 "RC=1 MS=''" "$ATTACHED" "$PODS_INJ" \
+  'rc=0; ms=$(k8s_fault_http_ms http://svc/health) || rc=$?; echo "RC=${rc} MS='"'"'${ms}'"'"'"; pass'
+K8S_STUB_CURL=answer run_case "timing: the median of answered requests" 0 "RC=0 MED=12" "$ATTACHED" "$PODS_INJ" \
+  'rc=0; m=$(k8s_fault_http_median_ms http://svc/health 5) || rc=$?; echo "RC=${rc} MED=${m}"; pass'
+if run_case "timing: no median when requests got no answer" 0 "RC=1 MED=''" "$ATTACHED" "$PODS_INJ" \
+    'rc=0; m=$(k8s_fault_http_median_ms http://svc/health 5) || rc=$?; echo "RC=${rc} MED='"'"'${m}'"'"'"; pass'; then
+  check "timing: and says how many requests got no answer" \
+    bash -c "PATH='$TMP/bin:$PATH' bash -c 'source \"${REPO_ROOT}/tests/lib/k8s.sh\"; k8s_fault_http_median_ms http://svc/health 5' 2>&1 | grep -qF '5 of 5 requests to http://svc/health got no HTTP answer'"
+fi
+run_case "ready: a pod whose containers are all ready" 0 "READY=true" "$ATTACHED" "$PODS_INJ" \
+  'echo "READY=$(k8s_fault_pod_ready be-new)"; pass'
+K8S_STUB_POD_UNREADY=1 run_case "ready: a pod whose readiness probe fails" 0 "READY=false" "$ATTACHED" "$PODS_INJ" \
+  'echo "READY=$(k8s_fault_pod_ready be-new)"; pass'
+check "latency suite: waits for the pod to be routed to before timing the recovery" \
+  bash -c "f='${REPO_ROOT}/tests/resilience/network/test-latency-injection.sh'; w=\$(grep -n 'wait_until \"backend pod' \"\$f\" | cut -d: -f1); m=\$(grep -n 'FAST_HTTP_MS=\\\$(k8s_fault_http_median_ms' \"\$f\" | cut -d: -f1); [ -n \"\$w\" ] && [ -n \"\$m\" ] && [ \"\$w\" -lt \"\$m\" ]"
 
 # Remounts must name a source: given only a target, busybox mount looks the
 # mount up in /proc/mounts, which failed on the gate's backend pod.
