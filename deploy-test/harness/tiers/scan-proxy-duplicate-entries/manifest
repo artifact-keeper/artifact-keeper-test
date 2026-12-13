@@ -14,10 +14,13 @@
 # (nupkg, one raw name twice), Cargo (crate) and conda (tar.bz2).
 #
 # The same packages with their manifest once are the controls: served 200
-# X-AK-Scan: clean on every image.
+# X-AK-Scan: clean on every image. npm `dtf-twin` carries one file twice,
+# byte for byte the same, once under `./` (pnpm/pnpm#6193): every reader gets
+# the same file, so it is served 200 clean (artifact-keeper#6918).
 #
 # Red: ak-backend:1.11.8. Green: the fixed main and 1.11.x line images.
 PROFILES="storage.filesystem upstreams.mock-dup-entries"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
 UPSTREAM_ALLOW_PRIVATE_IPS="true"
+COVERS="5050 6918"

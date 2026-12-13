@@ -14,6 +14,10 @@
 #               package. A reader that takes one copy and an extractor that
 #               keeps the other disagree about what the package is.
 #   dtf-single  the same package with its manifest once (control).
+#   dtf-twin    npm only: `main` packed twice, as package/./index.js and
+#               package/index.js, byte for byte the same (how pnpm packs,
+#               pnpm/pnpm#6193). Every reader gets the same file, so it is
+#               graded and served like dtf-single (artifact-keeper#6918).
 #
 #   npm    (upstream base http://<self>/npm)
 #     <name>                        packument
@@ -104,9 +108,11 @@ def tbz2(entries):
 
 
 # ------------------------------------------------------------------- npm
-def add_npm(name, dup):
+def add_npm(name, dup, twin=False):
     manifest = json.dumps({"name": name, "version": "1.0.0", "main": "index.js"})
     entries = [("package/package.json", manifest), ("package/index.js", "module.exports = 1;\n")]
+    if twin:
+        entries.insert(1, ("package/./index.js", "module.exports = 1;\n"))
     if dup:
         other = json.dumps({"name": "dtf-other", "version": "9.9.9", "main": "index.js"})
         entries.append(("package/package.json", other))
@@ -130,6 +136,7 @@ def add_npm(name, dup):
 
 add_npm("dtf-dup", dup=True)
 add_npm("dtf-single", dup=False)
+add_npm("dtf-twin", dup=False, twin=True)
 
 
 # ----------------------------------------------------------------- Maven
