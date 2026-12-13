@@ -699,7 +699,7 @@ fi
 
 # C2 also pins the digest (#6813): `.SIGN.RSA256.` tells apk to verify SHA-256,
 # a `.SIGN.RSA.` member would be a SHA-1 signature.
-begin_test "C2: the served APKINDEX.tar.gz carries a .SIGN.RSA256 member and no SHA-1 .SIGN.RSA member"
+begin_test "FIX #6813: C2: the served APKINDEX.tar.gz carries a .SIGN.RSA256 member and no SHA-1 .SIGN.RSA member"
 if [ "$C_OK" = "1" ]; then
   curl -s --max-time 30 -H "$(format_auth_header)" -o "${WORK_DIR}/APKINDEX.tar.gz" \
     "${BASE_URL}/alpine/${APK_REPO}/${APK_BRANCH}/${APK_REPOSITORY}/${APK_ARCH}/APKINDEX.tar.gz" 2>/dev/null
