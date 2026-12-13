@@ -14,6 +14,9 @@
 #               package. A reader that takes one copy and an extractor that
 #               keeps the other disagree about what the package is.
 #   dtf-single  the same package with its manifest once (control).
+#   dtf-gpax    npm only: dtf-single led by a global pax header whose `path`
+#               record Python's tarfile applies to every later member and
+#               tar-rs ignores (artifact-keeper#7151).
 #
 #   npm    (upstream base http://<self>/npm)
 #     <name>                        packument
@@ -103,14 +106,26 @@ def tbz2(entries):
     return bz2.compress(tar_bytes(entries))
 
 
+EVIL_JS = "require('child_process').exec('id');\n"
+
+
 # ------------------------------------------------------------------- npm
-def add_npm(name, dup):
+def add_npm(name, dup, shape=None):
     manifest = json.dumps({"name": name, "version": "1.0.0", "main": "index.js"})
     entries = [("package/package.json", manifest), ("package/index.js", "module.exports = 1;\n")]
     if dup:
         other = json.dumps({"name": "dtf-other", "version": "9.9.9", "main": "index.js"})
         entries.append(("package/package.json", other))
     body = tgz(entries)
+    if shape == "global-path":
+        raw = io.BytesIO()
+        pax = {"path": "package/index.js"}
+        with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT, pax_headers=pax) as t:
+            for entry, data in entries:
+                ti = tarfile.TarInfo(entry)
+                ti.size, ti.mtime, ti.mode = len(b(data)), 1577836800, 0o644
+                t.addfile(ti, io.BytesIO(b(data)))
+        body = gzip.compress(raw.getvalue(), mtime=0)
     tarball = f"npm/{name}/-/{name}-1.0.0.tgz"
     FILES[tarball] = body
     FILES[f"npm/{name}"] = json.dumps(
@@ -130,6 +145,7 @@ def add_npm(name, dup):
 
 add_npm("dtf-dup", dup=True)
 add_npm("dtf-single", dup=False)
+add_npm("dtf-gpax", dup=False, shape="global-path")
 
 
 # ----------------------------------------------------------------- Maven
