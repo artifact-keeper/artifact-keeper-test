@@ -46,7 +46,7 @@
 # REACHING A FORMAT HANDLER DURING THE OUTAGE (#4765)
 # A password, a JWT, or an API token inside Basic is checked against the
 # database by the auth middleware, which answers the #4751 503 before any
-# handler runs; an anonymous LFS batch is refused outright (#508). The probes
+# handler runs; an anonymous LFS upload batch is refused outright (#508, #6757). The probes
 # therefore present the user's API token as Bearer (validated from the auth
 # cache, no query) on PUBLIC npm and gitlfs repos whose keys the oracle warms
 # into the visibility middleware's 60 s repo cache immediately before the
