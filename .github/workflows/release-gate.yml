@@ -3465,7 +3465,7 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 71 legs plus dtf-advisory's 16 (artifact-keeper-test#856; recounted
+      # 71 legs plus dtf-advisory's 17 (artifact-keeper-test#856; recounted
       # for artifact-keeper#6754).
       max-parallel: 30
       matrix:
@@ -4719,6 +4719,14 @@ jobs:
           # the linked OpenSSL rather than the backend's settings.
           - group: tls-pqc-1.13.0
             tiers: tls-pqc-provider
+          # 1.14.0 (artifact-keeper#5872): a Maven repository's version
+          # policy. A SNAPSHOT `mvn deploy` to a release repository is 400 with
+          # the reason mvn prints, a release to a snapshot repository the same
+          # way round, group and artifact level metadata pass, and a repository
+          # without a policy behaves as before. Filesystem, client.maven.
+          # Advisory until the backend PR merges.
+          - group: maven-version-policy-1.14.0-pending
+            tiers: maven-version-policy
           # 1.13.0 conda at large-environment scale (artifact-keeper#4172).
           # conda-package-http (#4183): keep-alive and HTTP/2 through Caddy,
           # Content-Length, and Range/Accept-Ranges on the package route (the
