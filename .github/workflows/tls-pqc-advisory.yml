@@ -5,9 +5,10 @@ name: TLS PQC Advisory
 # exchange (artifact-keeper#6754, A2 of the FIPS/PQC rollout #6728).
 #
 # Runs deploy-test/harness/tiers/tls-pqc-provider against a backend image:
-# the three modes (default aws-lc-rs with X25519MLKEM768 first,
-# AK_TLS_PQ=off, AK_TLS_PROVIDER=ring) against Postgres verify-full and
-# db-migrate, Redis rediss:// through a segment-splitting middlebox,
+# the four modes (default aws-lc-rs with X25519MLKEM768 first,
+# AK_TLS_PQ=off, AK_TLS_PROVIDER=ring, AK_TLS_PQ=required) against Postgres
+# verify-full and db-migrate, Redis rediss:// through a segment-splitting
+# middlebox and a classical-only Redis,
 # PQC-capable, classical-only, hybrid-only and TLS 1.2-only HTTPS
 # upstreams, OpenSearch, MinIO S3, LDAPS and StartTLS, SMTP 465 and 587,
 # and a mesh push to a peer on ring. The job summary carries the

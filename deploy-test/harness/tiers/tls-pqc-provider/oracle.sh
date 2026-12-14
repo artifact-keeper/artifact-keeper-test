@@ -16,15 +16,19 @@
 #   default   AK_TLS_PROVIDER and AK_TLS_PQ unset (aws-lc-rs, hybrid first)
 #   pq-off    AK_TLS_PQ=off                       (aws-lc-rs, no ML-KEM group)
 #   ring      AK_TLS_PROVIDER=ring                (the 1.12 provider)
+#   required  AK_TLS_PQ=required                  (aws-lc-rs, the hybrid only, #6806)
 #
 # Peer B always runs AK_TLS_PROVIDER=ring (a mixed-provider mesh).
 #
 # What is asserted (a regression in any is a FAIL):
 #   * the startup log line and ak_tls_crypto_provider_info name the mode
 #   * rustls path (Redis rediss://, through the splitting relay): the edge sees
-#     X25519MLKEM768 offered and negotiated under default, and only classical
-#     groups offered (X25519 negotiated) under pq-off and ring; the hybrid
-#     ClientHello is split across segments by the relay and still completes
+#     X25519MLKEM768 offered and negotiated under default and required, and
+#     only classical groups offered (secp384r1 negotiated, #6806) under pq-off
+#     and ring; the hybrid ClientHello is split across segments by the relay
+#     and still completes
+#   * a classical-only rediss:// edge (#6806): default negotiates secp384r1,
+#     required is refused and writes nothing to Redis
 #   * Postgres sslmode=verify-full holds in every mode (pg_stat_ssl), and
 #     `artifact-keeper db-migrate` over that TLS URL exits 0
 #   * native-tls paths (reqwest upstreams, OpenSearch, S3, mesh, LDAPS,
@@ -88,7 +92,7 @@ jqr(){ jq -r "$1" 2>/dev/null || true; }
 
 # --- results matrix ------------------------------------------------------------
 declare -A CELL=()
-MODES=(default pq-off ring)
+MODES=(default pq-off ring required)
 PEERS=()
 record(){ # mode peer text
   CELL["$1|$2"]="$3"
@@ -153,12 +157,13 @@ variant(){
     default) export V_AK_TLS_PROVIDER="" V_AK_TLS_PQ="" ;;
     pq-off)  export V_AK_TLS_PROVIDER="" V_AK_TLS_PQ="off" ;;
     ring)    export V_AK_TLS_PROVIDER="ring" V_AK_TLS_PQ="" ;;
+    required) export V_AK_TLS_PROVIDER="" V_AK_TLS_PQ="required" ;;
   esac
   export V_CA_FILE="$CA_IN_BACKEND"
   export V_DATABASE_URL="postgresql://registry:registry@postgres:5432/artifact_registry?sslmode=verify-full&sslrootcert=${CA_IN_BACKEND}"
   export V_S3_ENDPOINT="https://s3.dtf.test:9443"
   export V_OPENSEARCH_URL="https://search.dtf.test:9243"
-  export V_REDIS_URL="rediss://redis-mb:6390/"
+  export V_REDIS_URL="${REDIS_URL_OVERRIDE:-rediss://redis-mb:6390/}"
   export V_SMTP_HOST="${2:-smtp.dtf.test}" V_SMTP_PORT="${3:-465}" V_SMTP_TLS_MODE="${4:-tls}"
   edge_reset
   docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps --force-recreate --wait backend >"${W}/recreate-$1.log" 2>&1
@@ -288,9 +293,10 @@ for MODE in "${MODES[@]}"; do
   line="$(docker logs "$A_CTR" 2>&1 | grep 'crypto provider installed' | tail -1)"
   note "log: ${line:-none}"
   case "$MODE" in
-    default) want_p="aws-lc-rs" want_pq="on"  want_g="X25519MLKEM768,X25519,secp256r1,secp384r1" ;;
-    pq-off)  want_p="aws-lc-rs" want_pq="off" want_g="X25519,secp256r1,secp384r1" ;;
-    ring)    want_p="ring"      want_pq="off" want_g="X25519,secp256r1,secp384r1" ;;
+    default) want_p="aws-lc-rs" want_pq="on"  want_g="X25519MLKEM768,secp384r1,X25519,secp256r1" ;;
+    pq-off)  want_p="aws-lc-rs" want_pq="off" want_g="secp384r1,X25519,secp256r1" ;;
+    ring)    want_p="ring"      want_pq="off" want_g="secp384r1,X25519,secp256r1" ;;
+    required) want_p="aws-lc-rs" want_pq="required" want_g="X25519MLKEM768" ;;
   esac
   # Anchored on the field and its delimiter: "ring" and the classical list
   # are substrings of other modes' lines.
@@ -340,13 +346,13 @@ for MODE in "${MODES[@]}"; do
   [ -n "$rl" ] || fail_g "no rediss:// handshake reached the edge"
   [ "${keys:-0}" -gt 0 ] 2>/dev/null || fail_g "nothing was written to Redis (the backend fell back to its local cache)"
   g="$(line_group "$rl")"; off="$(line_offered "$rl")"
-  if [ "$MODE" = default ]; then
-    [ "$g" = "$HYBRID" ] || fail_g "default mode negotiated ${g:-nothing} with a PQC-capable Redis edge, not ${HYBRID}"
-    offers_hybrid "$off" || fail_g "default mode did not offer ${HYBRID} (offered: ${off})"
+  if [ "$MODE" = default ] || [ "$MODE" = required ]; then
+    [ "$g" = "$HYBRID" ] || fail_g "${MODE} mode negotiated ${g:-nothing} with a PQC-capable Redis edge, not ${HYBRID}"
+    offers_hybrid "$off" || fail_g "${MODE} mode did not offer ${HYBRID} (offered: ${off})"
     chunks="$(sed -n 's/.*chunks=\([0-9]*\).*/\1/p' <<<"$relay")"
     [ "${chunks:-0}" -gt 1 ] 2>/dev/null || fail_g "the hybrid ClientHello was not split by the relay (${relay:-no relay line})"
   else
-    [ "$g" = "X25519" ] || fail_g "${MODE} negotiated ${g:-nothing}, not X25519"
+    [ "$g" = "secp384r1" ] || fail_g "${MODE} negotiated ${g:-nothing}, not secp384r1 (#6806)"
     offers_hybrid "$off" && fail_g "${MODE} still offered an ML-KEM group (offered: ${off})"
   fi
   record "$MODE" "Redis rediss:// (rustls, via middlebox)" "$(cell_of "$rl"); ClientHello $(sed -n 's/.*clienthello_bytes=\([0-9]*\) chunks=\([0-9]*\).*/\1 bytes, relay segments: \2/p' <<<"$relay")"
@@ -489,6 +495,39 @@ for MODE in "${MODES[@]}"; do
     record "$MODE" "Mesh A to B (B on ring; reqwest, native-tls)" "$(cell_of "$ml"), replicated $([ "$got" = "$want" ] && echo yes || echo no)"
   fi
   finish_case "${MODE}: mesh replication over HTTPS failed"
+done
+
+# -----------------------------------------------------------------------------
+# #6806: a Redis edge with no ML-KEM group. The default settles on P-384, not
+# X25519; required offers the hybrid alone and is refused.
+for MODE in default required; do
+  begin_test "FIX #6806: ${MODE}: classical-only rediss:// (rustls path)"
+  reset_case
+  REDIS_URL_OVERRIDE="rediss://redis.dtf.test:6381/" variant "$MODE" || fail_g "recreate did not become healthy"
+  NPM="tls-npm-classic-${MODE}-${SFX}"
+  remote_repo "$NPM" npm "https://pq.dtf.test:8443" || fail_g "could not create npm remote ${NPM}: ${CODE}"
+  docker exec "$REDIS" redis-cli FLUSHALL >/dev/null 2>&1
+  edge_reset
+  api GET "${A_URL}/npm/${NPM}/dtf-pq-probe"
+  note "packument GET -> ${CODE}"
+  docker exec "$REDIS" redis-cli CLIENT KILL TYPE normal >/dev/null 2>&1
+  rl="$(edge_wait 6381 20)"
+  keys="$(docker exec "$REDIS" redis-cli DBSIZE 2>/dev/null)"
+  warn="$(docker logs "$A_CTR" 2>&1 | grep 'Redis unavailable' | tail -1)"
+  note "edge: ${rl:-none}; redis keys: ${keys:-?}; backend: ${warn:-no Redis warning}"
+  g="$(line_group "$rl")"
+  if [ "$MODE" = default ]; then
+    [ "$g" = "secp384r1" ] || fail_g "default negotiated ${g:-nothing} with a classical-only Redis, not secp384r1"
+    [ "${keys:-0}" -gt 0 ] 2>/dev/null || fail_g "nothing was written to Redis"
+  else
+    # nginx logs the protocol of a refused handshake too, only the group shows completion
+    [ -n "$g" ] && [ "$g" != "-" ] && fail_g "required completed a handshake with a classical-only Redis: ${rl}"
+    [ "${keys:-0}" = 0 ] || fail_g "required wrote ${keys} keys through a classical-only Redis"
+    [ -n "$warn" ] || fail_g "the backend did not log the refused Redis connection"
+  fi
+  [ "$CODE" = 200 ] || fail_g "the packument GET failed (${CODE}); Redis is a cache and must not fail requests"
+  record "$MODE" "Redis rediss:// classical-only (rustls)" "$( [ -n "$g" ] && [ "$g" != "-" ] && cell_of "$rl" || echo "refused, keys ${keys:-?}" )"
+  finish_case "${MODE}: classical-only rediss:// did not behave as #6806 expects"
 done
 
 # -----------------------------------------------------------------------------
