@@ -1,0 +1,37 @@
+# DTF tier manifest: pypi-virtual-remote-union
+#   artifact-keeper#6748: a PyPI Virtual answered /simple/<project>/ from the
+#   first Remote member that had the project, so one index URL could not serve
+#   pypi.org and a PyTorch CUDA index. With `pypi_union_remotes: true` the page
+#   lists every Remote member's files, one entry per filename with the
+#   higher-priority member winning, and a member that is down is left out with
+#   the page marked partial.
+#
+# Profile-set: filesystem + upstreams.mockpypi-union (new): one mock host with
+# index "a" (/a/simple/), a flat PyTorch-shaped index "b" (/b/, its
+# `+cu124` wheel percent-encoded) and /down/ answering 503.
+#
+# THE GATES (RED on upstream main before the fix, GREEN with it)
+#   (FIX #6748) the Virtual reports `pypi_union_remotes: true` after create.
+#               RED: the field is ignored and absent.
+#   (FIX #6748) the HTML page lists index b's cu124 wheel next to index a's
+#               files. RED: only index a's.
+#   (FIX #6748) the shared filename is listed once, with index a's sha256.
+#   (FIX #6748) the PEP 691 JSON page lists the cu124 wheel with its
+#               requires-python.
+#   (FIX #6748) a Virtual over a, down, b lists a's and b's files, names the
+#               down member in X-AK-Partial-Members and answers no-store.
+#   (CONTROL)   the cu124 wheel and the shared wheel download through the
+#               Virtual with b's and a's bytes (the download walk already
+#               visits every member on main).
+#   (CONTROL)   a Virtual without the opt-in still lists index a only.
+#
+# Red: upstream main before artifact-keeper#7155. Green: main + #7155.
+# Advisory in dtf-advisory's pypi-union-6748-pending until the backend PR
+# merges, then required in dtf-gate.
+#
+# Wall clock: under a minute.
+# RATE_LIMIT_ENABLED=false: about 30 authenticated calls back to back.
+COVERS="6748"
+PROFILES="storage.filesystem upstreams.mockpypi-union"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
