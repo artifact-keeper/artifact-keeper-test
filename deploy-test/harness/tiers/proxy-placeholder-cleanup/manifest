@@ -1,0 +1,37 @@
+# DTF tier manifest: proxy-placeholder-cleanup  (artifact-keeper#6648, #6580)
+# Profile-set: filesystem + upstreams.mock-upstream-limits (the
+# proxy-upstream-limits mock), with PROXY_UPSTREAM_FINISH_FILL_ON_DISCONNECT
+# and PROXY_UPSTREAM_STREAM_DEADLINE_SECS exported below and passed to the
+# backend by the profile.
+#
+# THE GAP (#6580)
+#   Every proxied serve records its download against a 0-byte placeholder row
+#   in proxy_cache_artifacts, which the fill replaces when it commits. A fill
+#   that never committed left the placeholder for good, and it counted in
+#   proxy_artifact_count (admin stats, analytics).
+#
+# THE GATES (FIX: RED on upstream main, GREEN with artifact-keeper#6648's PR)
+#   hang-up     with PROXY_UPSTREAM_FINISH_FILL_ON_DISCONNECT=false a client that
+#               hangs up 1 s into a trickled 2 MiB object (honest
+#               Content-Length) cancels the fill: no catalog row is left for it
+#               and the analytics proxy_artifact_count of the Remote stays at
+#               the one object that did commit.
+#   deadline    PROXY_UPSTREAM_STREAM_DEADLINE_SECS=8 cuts a 32-second trickled
+#               download off: same, no row left.
+#   stats       GET /api/v1/admin/stats proxy_artifact_count moves by exactly
+#               the committed object across all three downloads.
+#   CONTROL     a whole download commits one row, and all three serves stay in
+#               the Remote's proxy_download_count.
+#
+# Red: upstream main before the #6648 PR. Advisory in dtf-advisory's
+# proxy-placeholder-6648-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: about 30 s. RATE_LIMIT_ENABLED=false; UPSTREAM_ALLOW_PRIVATE_IPS
+# (private subnet).
+PROFILES="storage.filesystem upstreams.mock-upstream-limits"
+ORACLE="oracle.sh"
+COVERS="6648"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
+export PROXY_UPSTREAM_FINISH_FILL_ON_DISCONNECT="false"
+export PROXY_UPSTREAM_STREAM_DEADLINE_SECS="8"
