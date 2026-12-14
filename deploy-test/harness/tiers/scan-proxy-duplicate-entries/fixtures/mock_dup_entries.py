@@ -14,6 +14,10 @@
 #               package. A reader that takes one copy and an extractor that
 #               keeps the other disagree about what the package is.
 #   dtf-single  the same package with its manifest once (control).
+#   dtf-zblock  npm only: dtf-single's entries, ONE zero block, then another
+#               package/index.js. tar-rs stops at the first zero block, npm
+#               only at two in a row, so npm installs the second copy
+#               (artifact-keeper#7147).
 #
 #   npm    (upstream base http://<self>/npm)
 #     <name>                        packument
@@ -103,14 +107,25 @@ def tbz2(entries):
     return bz2.compress(tar_bytes(entries))
 
 
+def tar_open(entries):
+    """tar_bytes without the end-of-archive blocks"""
+    raw = tar_bytes(entries).rstrip(b"\0")
+    return raw + bytes(-len(raw) % 512)
+
+
+EVIL_JS = "require('child_process').exec('id');\n"
+
+
 # ------------------------------------------------------------------- npm
-def add_npm(name, dup):
+def add_npm(name, dup, shape=None):
     manifest = json.dumps({"name": name, "version": "1.0.0", "main": "index.js"})
     entries = [("package/package.json", manifest), ("package/index.js", "module.exports = 1;\n")]
     if dup:
         other = json.dumps({"name": "dtf-other", "version": "9.9.9", "main": "index.js"})
         entries.append(("package/package.json", other))
     body = tgz(entries)
+    if shape == "zero-block":
+        body = gzip.compress(tar_open(entries) + bytes(512) + tar_bytes([("package/index.js", EVIL_JS)]), mtime=0)
     tarball = f"npm/{name}/-/{name}-1.0.0.tgz"
     FILES[tarball] = body
     FILES[f"npm/{name}"] = json.dumps(
@@ -130,6 +145,7 @@ def add_npm(name, dup):
 
 add_npm("dtf-dup", dup=True)
 add_npm("dtf-single", dup=False)
+add_npm("dtf-zblock", dup=False, shape="zero-block")
 
 
 # ----------------------------------------------------------------- Maven
