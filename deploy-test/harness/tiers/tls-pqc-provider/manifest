@@ -7,12 +7,16 @@
 # 1.13.0 makes aws-lc-rs with X25519MLKEM768 first the default rustls provider
 # (#6731), with AK_TLS_PQ=off and AK_TLS_PROVIDER=ring as rollbacks. The
 # oracle mints a CA at run time, puts every peer behind TLS, and runs every TLS
-# path once per mode (default, pq-off, ring; the issue's "aws-lc-rs" mode IS
-# the default since #6731), recreating the backend between modes:
+# path once per mode (default, pq-off, ring, and required from #6806; the
+# issue's "aws-lc-rs" mode IS the default since #6731), recreating the backend
+# between modes:
 #   rustls path    Redis rediss:// through a relay that splits each client
 #                  write into 256-byte segments (the middlebox stand-in): the
-#                  hybrid is offered and negotiated only under default, and
-#                  the split hybrid ClientHello still completes
+#                  hybrid is offered and negotiated only under default and
+#                  required, P-384 under pq-off and ring, and the split
+#                  hybrid ClientHello still completes. A classical-only
+#                  Redis edge settles on P-384 under default and is refused
+#                  under required (#6806)
 #   sqlx           Postgres sslmode=verify-full and `artifact-keeper
 #                  db-migrate` over it, in every mode (sqlx keeps ring)
 #   native-tls     PQC-capable, classical-only, hybrid-only and TLS 1.2-only
@@ -27,9 +31,10 @@
 # and asserts only that every reachable peer is reached and that a hybrid-only
 # peer is reached exactly when the hybrid was offered.
 #
-# Wall clock: about 3 minutes on a hosted runner (four backend recreates;
-# 2m33s measured on the first green run).
+# Wall clock: about 4 minutes on a hosted runner (seven backend recreates;
+# 2m33s measured with four on the first green run).
 PROFILES="storage.s3 search.mock-opensearch mail.mock-smtp sso.ldap peer.second-instance tls.pqc-edge"
 ORACLE="oracle.sh"
+COVERS="6806"
 RATE_LIMIT_ENABLED="false"
 UPSTREAM_ALLOW_PRIVATE_IPS="true"
