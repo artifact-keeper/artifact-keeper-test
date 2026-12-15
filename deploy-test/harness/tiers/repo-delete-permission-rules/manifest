@@ -1,0 +1,27 @@
+# DTF tier manifest: repo-delete-permission-rules  (artifact-keeper#7217)
+# Profile-set: filesystem / single.
+#
+# THE GAP (#7217)
+#   A permission rule names its target by (target_type, target_id) with no
+#   foreign key. After DELETE /api/v1/repositories/{key} answered 202 and the
+#   delete job reached completed/done, the repository's rules stayed:
+#   GET /api/v1/permissions listed them with target_name null and the web UI
+#   showed the repository id.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with artifact-keeper#7217's PR)
+#   FIX       a group's read rule on a Docker Local repository is gone from the
+#             group's listing and GET /api/v1/permissions/{id} is 404 once the
+#             repository's delete job is done (main: listed, target_name null).
+#   CONTROL   the group's rules on another repository and on a project stay,
+#             and so does the group. A repository created under the freed key
+#             lists no rules (rules name the repository id, not the key).
+#
+# Red: upstream main before the #7217 PR. Advisory in dtf-advisory's
+# repo-delete-permissions-7217-pending until it merges, then required in
+# dtf-gate.
+#
+# Wall clock: about 10 s. RATE_LIMIT_ENABLED=false (about 20 calls).
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+COVERS="7217"
+RATE_LIMIT_ENABLED="false"
