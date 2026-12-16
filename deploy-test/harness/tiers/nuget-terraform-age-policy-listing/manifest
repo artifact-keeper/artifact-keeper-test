@@ -1,0 +1,41 @@
+# DTF tier manifest: nuget-terraform-age-policy-listing  (artifact-keeper#7232, #7236)
+# Profile-set: filesystem + upstreams.mock-agepolicy-listings (one canned
+# upstream speaking NuGet V3 and the Terraform registry protocol, listings
+# dated now, package files and provider archives dated with their upload time:
+# 1.0.0 400 days ago, 2.0.0 an hour ago).
+#
+# THE GAP (#7232)
+#   The Package Age Policy took a listing's hold from its upstream
+#   Last-Modified. nuget.org re-dates the flat-container version list and the
+#   registration on every publish, registry.terraform.io dates every document
+#   of a provider with its newest release, so a package with one young release
+#   answered 409 for every version, old ones included. #5933 exempted the npm,
+#   PyPI, Maven and Cargo listings only.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7232 PR)
+#   NuGet      on a Remote with a 1440 min hold the flat-container version
+#              list (both versions), the registration index and its page
+#              answer 200, and the old 1.0.0 .nupkg downloads (each call
+#              reads the upstream service index, also dated now)
+#   Terraform  on a network-mirror Remote with the same hold the mirror
+#              index.json (both versions) and 1.0.0.json (with the zh: hash
+#              from the download document) answer 200, the old 1.0.0 archive
+#              downloads with the upstream bytes, and a module's versions list
+#              answers 200
+#   Registry   (#7236) the registry protocol route's 1.0.0 download
+#              document answers 200 with the upstream shasum and a
+#              download_url on the Remote's own archive route, which serves
+#              the 1.0.0 archive with the upstream bytes
+#   CONTROL    the young 2.0.0 .nupkg and provider archive stay held (409 or
+#              451), through the mirror and through the registry route's
+#              download_url
+#
+# Red: upstream main before the #7232 PR (which also fixes #7236). Advisory in dtf-advisory's
+# agepolicy-listings-7232-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: under a minute. RATE_LIMIT_ENABLED=false: a dozen API calls and
+# downloads back to back.
+PROFILES="storage.filesystem upstreams.mock-agepolicy-listings"
+ORACLE="oracle.sh"
+COVERS="7232 7236"
+RATE_LIMIT_ENABLED="false"
