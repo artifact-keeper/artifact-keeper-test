@@ -3465,8 +3465,8 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 71 legs plus dtf-advisory's 16 (artifact-keeper-test#856; recounted
-      # for artifact-keeper#6754).
+      # 71 legs plus dtf-advisory's 17 (artifact-keeper-test#856; recounted
+      # for artifact-keeper#6506).
       max-parallel: 30
       matrix:
         include:
@@ -4710,6 +4710,15 @@ jobs:
           # dtf-gate's fixes-1.13.0-robustness.
           - group: lifecycle-1.13.0-lc3-pending
             tiers: lifecycle-oci-held-child gradle-delete-stored-metadata
+          # An anonymous request to a public Maven Virtual whose only member
+          # is private gets a 401 with a Basic challenge (Bearer only for a
+          # browser), so a real mvn with credentials resolves through it
+          # (artifact-keeper#6593 and #6494, PR #6506, tier
+          # maven-virtual-anon-challenge, filesystem + client.maven, about
+          # 1 min). Advisory until the backend PR merges, then it moves to
+          # dtf-gate.
+          - group: maven-virtual-anon-challenge-6494-pending
+            tiers: maven-virtual-anon-challenge
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a

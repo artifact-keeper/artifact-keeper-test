@@ -1,0 +1,44 @@
+# DTF tier manifest: maven-virtual-anon-challenge  (artifact-keeper#6593, #6494)
+# Profile-set: filesystem + client.maven (a real Maven 3.9 on the DTF network).
+# A public Maven Virtual over a private hosted member holds `io.dtf6494:lib:1.0`
+# (jar and pom PUT by the admin). The oracle reads the jar through the Virtual
+# anonymously with curl (no Accept, the JDK default Accept, a browser's
+# Sec-Fetch-Mode), then runs `mvn dependency:get` with the admin's credentials
+# in settings.xml against the Virtual into an empty local repository.
+#
+# THE BUG (#6593, part of #6494)
+#   An anonymous request to a public Virtual whose members exist but none is
+#   readable anonymously answered `404 Virtual repository has no accessible
+#   members`. Maven, Gradle, Ivy and sbt send configured credentials only after
+#   a 401 with `WWW-Authenticate: Basic`, so they reported the artifact as
+#   missing and never authenticated.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with artifact-keeper#6506)
+#   FIX       anonymous GET with no Accept answers 401 with a Basic and a Bearer
+#             challenge (main: 404)
+#   FIX       anonymous GET with the JDK default Accept (`text/html, image/gif,
+#             image/jpeg, *; q=.2, */*; q=.2`, Maven wagon, Ivy, sbt) answers
+#             401 with Basic and Bearer (main: 404)
+#   FIX       anonymous GET with `Sec-Fetch-Mode: navigate` (a browser) answers
+#             401 with the Bearer challenge only, no native login dialog
+#             (main: 404)
+#   FIX       `mvn dependency:get` with credentials in settings.xml resolves the
+#             jar through the Virtual, byte-identical (main: 404, the
+#             credentials are never sent, "Could not find artifact")
+#   CONTROL   the admin reads the jar through the Virtual (200, same bytes)
+#   CONTROL   a public Virtual over a public hosted member still serves the
+#             anonymous caller (200, same bytes, no challenge)
+#   CONTROL   a public Virtual with no members keeps today's anonymous answer
+#             (404, no Basic challenge)
+#
+# Red: upstream main before artifact-keeper#6506. Advisory in dtf-advisory's
+# maven-virtual-anon-challenge-6494-pending until it merges, then required in
+# dtf-gate.
+#
+# Needs Maven Central for maven-dependency-plugin (full coordinates, so no
+# plugin prefix metadata). RATE_LIMIT_ENABLED=false: about 25 calls back to
+# back. Wall clock: about 1 min.
+COVERS="6593 6494"
+PROFILES="storage.filesystem client.maven"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
