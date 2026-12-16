@@ -1,0 +1,82 @@
+# =============================================================================
+# profiles/proxy.squid-resolving.yml: proxy=squid-resolving overlay
+# (a forward proxy that resolves names the backend cannot, artifact-keeper#7226,
+# #6747)
+# =============================================================================
+# The restricted-network topology of #6747: the backend has no DNS entry for
+# its upstream and no route to it, every outbound request goes through a Squid
+# that resolves the name itself.
+#
+#   * resolving-proxy  Squid (pinned ubuntu/squid), on the backend's dtf net and
+#                      on the upstream net. It resolves the upstream name from
+#                      its own /etc/hosts (extra_hosts), allows every DTF
+#                      source, caches nothing and logs each request
+#                      (`pebble logs squid`).
+#   * mock-resolving-upstream  nginx on the upstream net only (172.16.<slot>.95),
+#                      answering `dtf-7226 <uri>` for any path and a 302 to its
+#                      own private literal under /files/hop/.
+#
+# The backend sends HTTP(S) through the proxy and keeps no private-IP
+# allowlist, so a literal private upstream stays refused. The resolving-proxy
+# setting comes from DTF_RESOLVING_PROXY_SETTING (default on), the oracle
+# recreates the backend with it off for the last control.
+#
+# Required vars (run.sh exports them): DTF_SLOT, DTF_DIR.
+# =============================================================================
+services:
+  resolving-proxy:
+    image: ubuntu/squid:7.2-26.04@sha256:0f742e6877a7f1dfd8cd0d1af4911fda2f917fe89f7efde733b30c2b8a7ee8dd
+    container_name: ak-dtf${DTF_SLOT}-resolving-proxy
+    extra_hosts:
+      - "dtf-upstream.ak-proxy.invalid:172.16.${DTF_SLOT}.95"
+    security_opt:
+      - label=disable
+    volumes:
+      - "${DTF_DIR}/harness/tiers/resolving-forward-proxy/fixtures/squid.conf:/etc/squid/squid.conf:ro"
+    healthcheck:
+      test: ["CMD", "/usr/sbin/squid-gnutls", "-k", "check", "-f", "/etc/squid/squid.conf"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks:
+      dtf: {}
+      resolvproxy:
+        ipv4_address: 172.16.${DTF_SLOT}.96
+
+  mock-resolving-upstream:
+    image: nginx:1.29-alpine
+    container_name: ak-dtf${DTF_SLOT}-mock-resolving-upstream
+    command: ["/bin/sh", "-c", "printf 'server{listen 80 default_server;location /files/hop/ {return 302 http://172.16.${DTF_SLOT}.95/literal-hop.txt;} location / {default_type text/plain;return 200 \"dtf-7226 $$uri\\n\";}}' > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ready | grep -q dtf-7226"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks:
+      resolvproxy:
+        ipv4_address: 172.16.${DTF_SLOT}.95
+
+  backend:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      resolving-proxy:
+        condition: service_healthy
+      mock-resolving-upstream:
+        condition: service_healthy
+    environment:
+      HTTP_PROXY: http://resolving-proxy:3128
+      HTTPS_PROXY: http://resolving-proxy:3128
+      http_proxy: http://resolving-proxy:3128
+      https_proxy: http://resolving-proxy:3128
+      NO_PROXY: localhost,127.0.0.1,::1
+      no_proxy: localhost,127.0.0.1,::1
+      # The backend PR's setting, named here only
+      AK_ENV_PROXY_RESOLVES_DESTINATIONS: ${DTF_RESOLVING_PROXY_SETTING:-true}
+
+networks:
+  resolvproxy:
+    name: ak-dtf${DTF_SLOT}-resolvproxy
+    ipam:
+      config:
+        - subnet: 172.16.${DTF_SLOT}.0/24
