@@ -21,13 +21,20 @@
 #     pure-index, helm-chart, flux-artifact, cosign-attestation
 #   Runnable (the gate scans it; config and layer are real blobs):
 #     runnable        an ordinary one-layer image
+#   Large (oci-remote-cold-range, artifact-keeper#6870):
+#     large           one 4 MiB layer of seeded pseudo-random bytes
 #
 # Endpoints:
 #   GET /v2/                                       200 {}
 #   GET /v2/<image>/manifests/<tag or digest>      the body above
-#   GET /v2/<image>/blobs/<digest>                 config and layer of `runnable`
+#   GET /v2/<image>/blobs/<digest>                 config and layers of `runnable`
+#                                                  and `large`, a single `Range:
+#                                                  bytes=a-b` answered 206
 #   GET /__digests                                 {tag: digest}
-#   GET /__log                                     requests seen, one per line
+#   GET /__log                                     requests seen, one per line, a
+#                                                  Range as ` range=<value>`, and
+#                                                  `SENT <path> range=<value or -> bytes=<n>`
+#                                                  once a blob body is written
 #   GET /__readyz                                  healthcheck
 # Stdlib only, single file, stock python image. MOCK_PORT: listen port (80).
 # =============================================================================
@@ -36,6 +43,8 @@ import hashlib
 import io
 import json
 import os
+import random
+import re
 import tarfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -82,7 +91,8 @@ def sha(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-BLOBS = {sha(RUN_CONFIG): RUN_CONFIG, sha(RUN_LAYER): RUN_LAYER}
+LARGE_LAYER = random.Random(6870).randbytes(4 << 20)
+BLOBS = {sha(RUN_CONFIG): RUN_CONFIG, sha(RUN_LAYER): RUN_LAYER, sha(LARGE_LAYER): LARGE_LAYER}
 BODIES = {
     "case-keys": ('{%s,"Config":%s,"Layers":%s}' % (HEAD, CFG, LAYERS), IMAGE_MT),
     "dup-config": ('{%s,"config":%s,"layers":%s,"config":%s}' % (HEAD, HELM_CFG, LAYERS, CFG), IMAGE_MT),
@@ -134,6 +144,12 @@ BODIES = {
                     "layers": [{"mediaType": LAYER_MT, "digest": sha(RUN_LAYER), "size": len(RUN_LAYER)}]}),
         IMAGE_MT,
     ),
+    "large": (
+        json.dumps({"schemaVersion": 2, "mediaType": IMAGE_MT,
+                    "config": {"mediaType": CONFIG_MT, "digest": sha(RUN_CONFIG), "size": len(RUN_CONFIG)},
+                    "layers": [{"mediaType": LAYER_MT, "digest": sha(LARGE_LAYER), "size": len(LARGE_LAYER)}]}),
+        IMAGE_MT,
+    ),
 }
 MANIFESTS = {}
 DIGESTS = {}
@@ -166,7 +182,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(DIGESTS).encode())
         if path == "/__log":
             return self._send(200, "\n".join(LOG).encode(), "text/plain")
-        LOG.append(f"{self.command} {path}")
+        rng = self.headers.get("Range")
+        LOG.append(f"{self.command} {path}" + (f" range={rng}" if rng else ""))
         if path == "/v2/":
             return self._send(200, b"{}")
         parts = path.split("/")
@@ -177,8 +194,31 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) >= 5 and parts[1] == "v2" and parts[-2] == "blobs":
             blob = BLOBS.get(parts[-1])
             if blob:
-                return self._send(200, blob, "application/octet-stream", {"Docker-Content-Digest": parts[-1]})
+                return self._blob(path, blob, parts[-1], rng)
         return self._send(404, b'{"errors":[{"code":"MANIFEST_UNKNOWN"}]}')
+
+    def _blob(self, path, blob, digest, rng):
+        total, code, extra = len(blob), 200, {"Docker-Content-Digest": digest, "Accept-Ranges": "bytes"}
+        m = re.fullmatch(r"bytes=(\d+)-(\d+)", rng or "")
+        if m and int(m.group(1)) <= int(m.group(2)) < total:
+            start, end = int(m.group(1)), int(m.group(2))
+            blob, code = blob[start:end + 1], 206
+            extra["Content-Range"] = f"bytes {start}-{end}/{total}"
+        self.send_response(code)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(blob)))
+        for key, value in extra.items():
+            self.send_header(key, value)
+        self.end_headers()
+        sent = 0
+        try:
+            if self.command != "HEAD":
+                for off in range(0, len(blob), 65536):
+                    self.wfile.write(blob[off:off + 65536])
+                    sent += len(blob[off:off + 65536])
+        finally:
+            if self.command != "HEAD":
+                LOG.append(f"SENT {path} range={rng or '-'} bytes={sent}")
 
     do_HEAD = do_GET
 
