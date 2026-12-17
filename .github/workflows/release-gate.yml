@@ -3465,8 +3465,8 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 71 legs plus dtf-advisory's 16 (artifact-keeper-test#856; recounted
-      # for artifact-keeper#6754).
+      # 71 legs plus dtf-advisory's 17 (artifact-keeper-test#856; recounted
+      # for artifact-keeper#6845).
       max-parallel: 30
       matrix:
         include:
@@ -4710,6 +4710,14 @@ jobs:
           # dtf-gate's fixes-1.13.0-robustness.
           - group: lifecycle-1.13.0-lc3-pending
             tiers: lifecycle-oci-held-child gradle-delete-stored-metadata
+          # One image under two names in an OCI repository is sized once in
+          # Packages and in the Artifacts tab grouped by tag, each name counts
+          # its own pulls, and a deleted name leaves the Packages listing
+          # (artifact-keeper#6845 and #7246, tier oci-image-under-two-names,
+          # filesystem, about 20 s). Advisory until the backend PRs merge,
+          # then it moves to dtf-gate.
+          - group: oci-image-under-two-names-6845-pending
+            tiers: oci-image-under-two-names
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a
