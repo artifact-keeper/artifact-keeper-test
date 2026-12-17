@@ -1,0 +1,23 @@
+# DTF tier manifest: list-sort-users-groups  (artifact-keeper#5844)
+# Profile-set: filesystem / single.
+#
+# THE GAP (#5844)
+#   GET /api/v1/users and GET /api/v1/groups always returned name order, and
+#   the web UI sorted only the rows of the page it had loaded, so "Email,
+#   descending" on page 1 was not the first page of that order.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with artifact-keeper#5844's PR)
+#   FIX      page 2 of five groups with per_page=2&sort_by=name&sort_order=desc
+#            is the 3rd and 2nd name (main: the 3rd and 4th, name ascending).
+#   FIX      the same for five users with sort_by=username.
+#   FIX      an unknown sort_by or sort_order answers 400 (main: 200, ignored).
+#   CONTROL  without sort parameters both lists keep name order.
+#
+# Red: upstream main before the #5844 PR. Advisory in dtf-advisory's
+# list-sort-5844-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: about 5 s. RATE_LIMIT_ENABLED=false (about 20 calls).
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+COVERS="5844"
+RATE_LIMIT_ENABLED="false"
