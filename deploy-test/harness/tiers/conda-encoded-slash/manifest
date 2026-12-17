@@ -1,0 +1,29 @@
+# DTF tier manifest: conda-encoded-slash  (artifact-keeper#7253)
+# Profile-set: filesystem + upstreams.mock-files (the oracle stores a file at
+# a Conda shard path and a package on the mock).
+#
+# THE GAP (#7253)
+#   The Conda package route joined its subdir and file name segments after
+#   decoding, so an encoded slash (`noarch/shards%2F<hex>.msgpack.zst`)
+#   reached the upstream as a different path than the route matched. A Remote
+#   fetched and served the upstream file at the shard path past the shard
+#   route's address check, on the Remote and through a Virtual.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7253 PR)
+#   Remote   `noarch/shards%2F<hex>.msgpack.zst` answers 400 (main: 200 with
+#            the upstream bytes, which do not hash to <hex>)
+#   Virtual  the same request through a Virtual over that Remote answers 400
+#            (main: 200)
+#   CONTROL  a package with a plain subdir and file name answers 200 with the
+#            upstream bytes on the Remote
+#
+# Red: upstream main before the #7253 PR. Advisory in dtf-advisory's
+# conda-slash-7253-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: a few seconds. RATE_LIMIT_ENABLED=false: a dozen calls back to
+# back.
+PROFILES="storage.filesystem upstreams.mock-files"
+ORACLE="oracle.sh"
+COVERS="7253"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
