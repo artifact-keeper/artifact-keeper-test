@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
-# tiers/repo-delete-permission-rules/oracle.sh  (artifact-keeper#7217)
-#   Deleting a repository removes the permission rules that target it. See the
-#   manifest for the gates.
+# tiers/repo-delete-permission-rules/oracle.sh  (artifact-keeper#7217, #7228)
+#   Deleting a repository removes the permission rules that target it, and a
+#   rule write for a missing target is refused. See the manifest for the gates.
 #
 # run.sh exported BASE_URL, ADMIN_PASS, RUN_ID, COMMON_SH.
 # =============================================================================
@@ -113,5 +113,23 @@ c="$(call GET "/api/v1/permissions?target_id=${NEW_ID}" "$W/new.out")"
 n="$(jqr '.items | length' "$W/new.out")"
 if [ -n "$NEW_ID" ] && [ "$NEW_ID" != "$DOOMED_ID" ] && [ "$c" = "200" ] && [ "$n" = "0" ]; then pass
 else fail "new repository ${NEW_ID:-none} (old ${DOOMED_ID}): HTTP ${c}, ${n:-?} rules"; fi
+
+# =============================================================================
+begin_test "FIX #7228: a rule for a repository that does not exist answers 400 and is not stored"
+GHOST="00000000-7228-4000-8000-$(printf '%012d' $$)"
+c="$(call POST /api/v1/permissions "$W/ghost.out" \
+  "{\"principal_type\":\"group\",\"principal_id\":\"${GID}\",\"target_type\":\"repository\",\"target_id\":\"${GHOST}\",\"actions\":[\"read\"]}")"
+call GET "/api/v1/permissions?principal_id=${GID}&target_id=${GHOST}" "$W/ghost-list.out" >/dev/null
+n="$(jqr '.items | length' "$W/ghost-list.out")"
+if [ "$c" = "400" ] && [ "$n" = "0" ]; then pass
+else fail "POST rule on missing repository ${GHOST}: HTTP ${c} (want 400), ${n:-?} stored" "$(head -c 300 "$W/ghost.out")"; fi
+
+begin_test "FIX #7228: moving a rule onto the deleted repository answers 400 and keeps the rule"
+c="$(call PUT "/api/v1/permissions/${OTHER_RULE}" "$W/move.out" \
+  "{\"principal_type\":\"group\",\"principal_id\":\"${GID}\",\"target_type\":\"repository\",\"target_id\":\"${DOOMED_ID}\",\"actions\":[\"read\"]}")"
+call GET "/api/v1/permissions/${OTHER_RULE}" "$W/kept.out" >/dev/null
+t="$(jqr '.target_id // empty' "$W/kept.out")"
+if [ "$c" = "400" ] && [ "$t" = "$OTHER_ID" ]; then pass
+else fail "PUT rule ${OTHER_RULE} onto deleted ${DOOMED_ID}: HTTP ${c} (want 400), target now ${t:-?} (want ${OTHER_ID})"; fi
 
 end_suite
