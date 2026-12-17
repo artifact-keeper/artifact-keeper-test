@@ -1,0 +1,26 @@
+# DTF tier manifest: tree-virtual-members  (artifact-keeper#7274)
+# Profile-set: filesystem only.
+#
+# THE GAP (#7274)
+#   `GET /api/v1/tree` and `/api/v1/tree/content` read only the repository
+#   they are asked for. A Virtual holds no rows of its own, so its tree was
+#   empty and the package Files tab said "No files found", while the
+#   Virtual's artifact listing and downloads showed the members' files.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7274 PR)
+#   FIX      the tree of a public Generic Virtual over a public Generic Local
+#            lists the member's file (main: no nodes)
+#   FIX      `/tree/content` on that path through the Virtual answers 200 with
+#            the member's bytes (main: 404)
+#   CONTROL  a private member adds no node for an anonymous caller and its
+#            path answers 404 through the Virtual, on main and on the fix
+#
+# Red: upstream main before the #7274 PR. Advisory in dtf-advisory's
+# tree-virtual-7274-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: a few seconds. RATE_LIMIT_ENABLED=false: a dozen calls back to
+# back.
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+COVERS="7274"
+RATE_LIMIT_ENABLED="false"
