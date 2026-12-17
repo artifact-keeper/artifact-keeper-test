@@ -1,4 +1,4 @@
-# DTF tier manifest: oci-image-under-two-names  (artifact-keeper#6845)
+# DTF tier manifest: oci-image-under-two-names  (artifact-keeper#6845, #7246)
 # Profile-set: filesystem only. One two-platform image (an OCI index over two
 # platform manifests, each with a config and a layer) is pushed over /v2 with
 # curl under `size-repro/a:1`, then copied to `size-repro/b:1` the way
@@ -17,12 +17,19 @@
 #   * an image whose artifacts were all deleted stayed in the Packages
 #     listing while another name held its index digest
 #
+# THE BUG (#7246)
+#   A hosted pull was recorded on whichever row of the manifest came first,
+#   and a package's download count summed every row with its digest, so each
+#   name showed the pulls of both
+#
 # THE GATES (FIX: RED on upstream main, GREEN with artifact-keeper#6845's PR)
 #   FIX       Packages lists `size-repro/a` and `size-repro/b` with the image
 #             size, the children's configs and layers counted once (main: b
 #             twice)
 #   FIX       `group_by=docker_tag` answers `a:1` and `b:1` with the image size
 #             (main: both twice)
+#   FIX       after three pulls of `a:1` and one of `b:1`, Packages counts
+#             a=3 and b=1 (main: 4 each)
 #   FIX       after every artifact under `v2/size-repro/b/` is deleted (the
 #             index and both children, 200 each), Packages lists only
 #             `size-repro/a`, at the image size (main: b still listed, twice)
@@ -32,13 +39,13 @@
 #             children by digest and every blob byte-identical, and the grouped
 #             view keeps `a:1` at the image size
 #
-# Red: upstream main before the #6845 PR. Advisory in dtf-advisory's
+# Red: upstream main before the #6845 and #7246 PRs. Advisory in dtf-advisory's
 # oci-image-under-two-names-6845-pending until it merges, then required in
 # dtf-gate.
 #
-# RATE_LIMIT_ENABLED=false: about 40 authenticated calls back to back.
+# RATE_LIMIT_ENABLED=false: about 50 authenticated calls back to back.
 # Wall clock: about 20 s.
-COVERS="6845"
+COVERS="6845 7246"
 PROFILES="storage.filesystem"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"

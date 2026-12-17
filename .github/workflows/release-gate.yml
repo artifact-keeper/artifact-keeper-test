@@ -4711,10 +4711,11 @@ jobs:
           - group: lifecycle-1.13.0-lc3-pending
             tiers: lifecycle-oci-held-child gradle-delete-stored-metadata
           # One image under two names in an OCI repository is sized once in
-          # Packages and in the Artifacts tab grouped by tag, and a deleted
-          # name leaves the Packages listing (artifact-keeper#6845, tier
-          # oci-image-under-two-names, filesystem, about 20 s). Advisory until
-          # the backend PR merges, then it moves to dtf-gate.
+          # Packages and in the Artifacts tab grouped by tag, each name counts
+          # its own pulls, and a deleted name leaves the Packages listing
+          # (artifact-keeper#6845 and #7246, tier oci-image-under-two-names,
+          # filesystem, about 20 s). Advisory until the backend PRs merge,
+          # then it moves to dtf-gate.
           - group: oci-image-under-two-names-6845-pending
             tiers: oci-image-under-two-names
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider

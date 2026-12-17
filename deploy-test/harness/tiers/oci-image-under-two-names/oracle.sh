@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # =============================================================================
-# tiers/oci-image-under-two-names/oracle.sh  (artifact-keeper#6845)
-#   One image under two names in one OCI repository is sized once, and a
-#   deleted name leaves the Packages listing. See the manifest for the gates.
+# tiers/oci-image-under-two-names/oracle.sh  (artifact-keeper#6845, #7246)
+#   One image under two names in one OCI repository is sized once, each name
+#   counts its own pulls, and a deleted name leaves the Packages listing. See
+#   the manifest for the gates.
 # =============================================================================
 # run.sh has stood up `storage.filesystem` and exported BASE_URL, ADMIN_USER,
 # ADMIN_PASS, RUN_ID, DTF_SLOT, COMMON_SH.
@@ -103,6 +104,12 @@ packages() {
   [ "$c" = "200" ] || { echo "HTTP${c}"; return; }
   jqr '[.items[] | "\(.name)=\(.size_bytes)"] | sort | join(" ")' < "$WORK/pk.json"
 }
+# "name=downloads ..." of the packages listed in the repository, sorted
+downloads() {
+  local c; c="$(api "/api/v1/packages?repository_key=${REPO}&search=size-repro&per_page=100" "$WORK/dl.json")"
+  [ "$c" = "200" ] || { echo "HTTP${c}"; return; }
+  jqr '[.items[] | "\(.name)=\(.download_count)"] | sort | join(" ")' < "$WORK/dl.json"
+}
 # "image:tag=size ..." of the tags the Artifacts tab lists grouped by tag, sorted
 grouped() {
   local c; c="$(api "/api/v1/repositories/${REPO}/artifacts?group_by=docker_tag&per_page=100" "$WORK/gt.json")"
@@ -144,6 +151,25 @@ want="${A}:1=${IMG_SIZE} ${B}:1=${IMG_SIZE}"
 got="$(grouped)"
 if [ "$got" = "$want" ]; then pass; else
   fail "grouped tags: '${got}', want '${want}' (main counts each child once per name holding it)"
+fi
+
+# ===========================================================================
+# #7246
+# ===========================================================================
+begin_test "FIX #7246: after three pulls of size-repro/a:1 and one of size-repro/b:1, Packages counts a=3 and b=1"
+PULLS=""
+for img in "$A" "$A" "$A" "$B"; do
+  PULLS="${PULLS} $(v2 "$img" manifests/1 "$WORK/pull.got" -H "Accept: ${IT}, ${MT}")"
+done
+want="${A}=3 ${B}=1"
+# The download rows are written off the request path
+for _ in $(seq 1 40); do
+  got="$(downloads)"
+  [ "$got" = "$want" ] && break
+  sleep 0.25
+done
+if [ "${PULLS// 200/}" = "" ] && [ "$got" = "$want" ]; then pass; else
+  fail "pulls:${PULLS} (want 200 each), Packages downloads: '${got}', want '${want}' (main gives each name the pulls of both)"
 fi
 
 begin_test "FIX #6845: after every artifact of size-repro/b is deleted, Packages lists only size-repro/a, at the image size"
