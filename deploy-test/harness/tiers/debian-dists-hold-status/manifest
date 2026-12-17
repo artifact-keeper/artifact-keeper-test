@@ -1,0 +1,31 @@
+# DTF tier manifest: debian-dists-hold-status  (artifact-keeper#7252)
+# Profile-set: filesystem + upstreams.mock-files (the oracle stores a Debian
+# suite's InRelease and an installer MANIFEST on the mock, served without
+# Last-Modified, so the Package Age Policy holds a non-index file from its
+# first fetch).
+#
+# THE GAP (#7252)
+#   The Debian dists/ and flat paths mapped every proxy error except a miss
+#   to 502, so a file the Package Age Policy holds answered 502 Bad Gateway
+#   on a Remote and through a Virtual, and apt and the operator saw an
+#   upstream outage instead of the hold. The pool/ path and the other formats
+#   answer 409.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7252 PR)
+#   Remote   on a Remote with a 1440 min hold, the installer MANIFEST under
+#            dists/ answers 409 (main: 502)
+#   Virtual  the same file through a Virtual over that Remote answers 409
+#            (main: 502)
+#   CONTROL  dists/stable/InRelease, an index the policy exempts, answers 200
+#            with the upstream bytes
+#
+# Red: upstream main before the #7252 PR. Advisory in dtf-advisory's
+# debian-hold-7252-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: a few seconds. RATE_LIMIT_ENABLED=false: a dozen calls back to
+# back.
+PROFILES="storage.filesystem upstreams.mock-files"
+ORACLE="oracle.sh"
+COVERS="7252"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
