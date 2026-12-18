@@ -1,0 +1,39 @@
+# DTF tier manifest: virtual-member-digest-gate  (artifact-keeper#7320)
+# Profile-set: filesystem + upstreams.mock-digest-upstream (one upstream for
+# npm, Maven, Cargo and OCI whose package files switch between good and corrupt
+# bytes) + client.npm + client.maven + client.cargo (real clients on the DTF
+# network only, so they reach the backend but not the mock).
+#
+# THE GAP (#7320)
+#   A file fetched through a Virtual from a Remote member whose upstream served
+#   bytes that do not match the member's own published digest (npm
+#   dist.integrity, Maven .sha1, Cargo index cksum) was kept in the member's
+#   proxy cache. The client refused it, and kept refusing it after the
+#   upstream was repaired, until an admin invalidated the path. The same pull
+#   on the Remote directly was not cached. The OCI blob route had it the other
+#   way round: a direct Remote kept a corrupt blob, the Virtual did not.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7320 PR)
+#   npm / Maven / Cargo  a real npm install, npm ci from a lockfile (the
+#                        tarball alone, no packument read), mvn -C
+#                        dependency:get and cargo fetch through a Virtual over
+#                        one Remote: the corrupt
+#                        file is refused by the client, the upstream is
+#                        repaired, and the next attempt installs the good file
+#                        with no invalidation
+#   OCI direct Remote    the corrupt layer does not match its digest, the
+#                        upstream is repaired, and the next blob GET on the
+#                        Remote answers the digest's bytes
+#   CONTROL              the mock's good files match the digests its own
+#                        metadata publishes, and each client refuses the
+#                        corrupt one
+#
+# Red: upstream main before the #7320 PR. Advisory in dtf-advisory's
+# virtual-member-digest-7320-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: about two minutes (mvn and cargo start up twice each).
+PROFILES="storage.filesystem upstreams.mock-digest-upstream client.npm client.maven client.cargo"
+ORACLE="oracle.sh"
+COVERS="7320"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
