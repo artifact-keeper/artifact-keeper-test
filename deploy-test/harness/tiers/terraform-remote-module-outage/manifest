@@ -1,0 +1,40 @@
+# DTF tier manifest: terraform-remote-module-outage  (artifact-keeper#7310)
+# Profile-set: filesystem + client.terraform (the real hashicorp/terraform CLI)
+# + client.terraform-remote-modules (caddy-tfr: a TLS module-registry front
+# aliased as tfr.dtf.local whose discovery names the Remote; tf-egress: the
+# backend's only path to registry.terraform.io and codeload.github.com;
+# client-tofu: the OpenTofu CLI). See that profile.
+#
+# THE BUG (#7310): a Terraform Remote on registry.terraform.io answered a
+#   module /download with the registry's own address
+#   (git::https://github.com/<o>/<r>?ref=<sha>), so terraform init cloned
+#   from GitHub on every run, and /download asked the registry on every
+#   request. With the registry or GitHub down, init failed even for a module
+#   version it had installed before.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7310 PR)
+#   Remote tf-remote-7310 on http://registry.dtf.local (tf-egress), the
+#   backend's TERRAFORM_MODULE_CODELOAD_URL on http://codeload.dtf.local:
+#   (FIX)     /download of cloudposse/label/null 0.25.0 answers 204 with
+#             X-Terraform-Get on the Remote's /archive?archive=tar.gz
+#             (main: the git:: GitHub address)
+#   (FIX)     that /archive serves the pinned commit's files at the archive
+#             root (codeload's tarball with its top directory stripped)
+#   (CONTROL) warm: terraform init + apply and tofu init + apply of a root
+#             using tfr.dtf.local/cloudposse/label/null, terraform get of
+#             tfr.dtf.local/terraform-aws-modules/iam/aws//modules/iam-user
+#   then tf-egress is stopped (registry and codeload gone for the backend):
+#   (CONTROL) a version never fetched answers /download 5xx
+#   (FIX)     /download of 0.25.0 still answers 204 with the same location
+#   (FIX)     a fresh terraform init + apply, tofu init + apply and terraform
+#             get (a registry //subdir) succeed
+#
+# Red: upstream main before the #7310 PR. Advisory in dtf-advisory's
+# tf-module-cache-7310-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: about two minutes, most of it the warm installs.
+PROFILES="storage.filesystem client.terraform client.terraform-remote-modules"
+ORACLE="oracle.sh"
+COVERS="7310"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
