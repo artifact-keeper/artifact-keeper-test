@@ -4,6 +4,7 @@
 #   #3961 a VSIX publish reads the archive: header/archive mismatch 400,
 #         missing engines.vscode 400, headerless publish, parsed metadata
 #   #3956 a hosted vscode repository answers the gallery protocol
+#   #6930 hosted VSIX downloads preserve targetPlatform and fall back to universal
 #   #3962 a virtual vscode repository aggregates hosted + remote members
 #   #4099 /api/v1/formats reports scan_on_proxy; the legacy download route on
 #         a Remote is scanned
@@ -268,6 +269,41 @@ if [ -n "$loc" ]; then
   [ "$c2" = "200" ] && [ "$(sha_of "$W/vp.o")" = "$(sha_of "$W/shared1.vsix")" ] || fail_g "following the redirect answered ${c2} or other bytes"
 fi
 finish_case "hosted vspackage"
+
+begin_test "FIX #6930: hosted VSIX links preserve the target and only fall back to universal"
+reset_case
+pkg="/vscode/${H}/extensions/dtfpub/hostedonly/1.0.0/download"
+linux="${pkg}?targetPlatform=linux-x64"
+code="$(gq "$H" "$(q_name dtfpub.hostedonly "$F_ALL")" "$W/platform.json")"
+src="$(jq -r '.results[0].extensions[0].versions[0].files[]? | select(.assetType=="Microsoft.VisualStudio.Services.VSIXPackage") | .source' "$W/platform.json" 2>/dev/null || true)"
+note "extensionquery HTTP ${code}, source ${src:-none}"
+[ "$code" = 200 ] && [ "$src" = "${BASE}${linux}" ] || fail_g "expected ${BASE}${linux}"
+
+check_vsix(){
+  local path="$1" fixture="$2" status
+  status="$(curl -s --max-time 60 -o "$W/target.vsix" -w '%{http_code}' -H "$(basic)" "${BASE}${path}" || true)"
+  note "${path} -> ${status}"
+  if [ "$status" != 200 ] || ! cmp -s "$W/target.vsix" "$fixture"; then
+    fail_g "expected published bytes from $path"
+  fi
+}
+check_vsix "$linux" "$W/hostedonly.vsix"
+for route in "asset/dtfpub/hostedonly/1.0.0/linux-x64/Microsoft.VisualStudio.Services.VSIXPackage" \
+             "gallery/publishers/dtfpub/vsextensions/hostedonly/1.0.0/vspackage?targetPlatform=linux-x64"; do
+  code="$(curl -s --max-time 60 -D "$W/target.h" -o /dev/null -w '%{http_code}' "$BASE/vscode/${H}/${route}" || true)"
+  loc="$(hdr_of "$W/target.h" location)"
+  note "${route} -> ${code}, Location ${loc:-none}"
+  if [ "$code" = 307 ] && [ "$loc" = "$linux" ]; then
+    check_vsix "$loc" "$W/hostedonly.vsix"
+  else
+    fail_g "expected 307 to ${linux}"
+  fi
+done
+code="$(curl -s --max-time 60 -o /dev/null -w '%{http_code}' -H "$(basic)" "${BASE}${pkg}?targetPlatform=darwin-arm64" || true)"
+note "darwin-arm64 on linux-only package -> ${code}"
+[ "$code" = 404 ] || fail_g "a different platform without universal must return 404"
+check_vsix "/vscode/${H}/extensions/dtfpub/shared/1.0.0/download?targetPlatform=darwin-arm64" "$W/shared1.vsix"
+finish_case "hosted targetPlatform selection"
 
 begin_test "FIX #3956: search pages by pageNumber/pageSize and TotalCount counts every match"
 reset_case
