@@ -587,7 +587,7 @@ case "$CMD" in
              db-keepalive-startup-retry ops-log-and-metrics-1112 bind-ip-and-otel upload-receive-and-ops-errors \
              ops-endpoints-1110 \
              oci-usage-counts-layers-once oci-manifest-scrub oci-presigned-redirect oci-remote-upstream-auth \
-             virtual-member-failure-policy nuget-protocol-translation npm-virtual-isolate-disttag-feed \
+             virtual-member-failure-policy nuget-protocol-translation nuget-registration-prefixes npm-virtual-isolate-disttag-feed \
              proxy-cache-ttl-and-refill proxy-download-ledger virtual-member-metadata-timeout \
              oci-digest-scope-and-promotion \
              conda-virtual-merge-policy conda-channel-1110-surface conda-attestation-trust conda-sharded-remote-virtual \
