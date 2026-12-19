@@ -1,0 +1,39 @@
+# DTF tier manifest: composer-gateway-dist  (artifact-keeper#6767)
+# Profile-set: filesystem + upstreams.mock-composer-gateway (an upstream shaped
+# like the October CMS gateway) + client.composer (a real Composer 2 client on
+# the DTF network only, so it reaches the backend but not the mock).
+#
+# THE GAP (#6767)
+#   A Composer Remote served the upstream's dist.shasum but fetched the archive
+#   later, from a newer metadata document and without the dist URL's query
+#   string. An upstream that builds a new zip per document handed out bytes the
+#   served checksum did not describe, so `composer install` failed checksum
+#   verification. A Remote at the upstream's host root also 404'd, because the
+#   gateway keeps its documents under the `metadata-url` its packages.json
+#   advertises (`/gateway/p2/%package%.json` here) and the Remote only asked
+#   `<upstream>/p2/`.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #6767 PR)
+#   Remote at /gateway  served metadata carries no upstream shasum; a real
+#                       `composer update` writes the lock and installs from
+#                       dist; after the gateway rebuilt the archive, `composer
+#                       install` from that lock installs from dist, and the
+#                       archive is byte-identical to the first one
+#   Remote at the root  p2 resolves through the upstream's metadata-url, and
+#                       the same update then install from the lock works
+#   Virtual             the same update then install through a Virtual over a
+#                       Remote at the root
+#   CONTROL             the gateway's own archive matches the shasum its own
+#                       document publishes, and a later document publishes
+#                       another sha1 (the gateway really rebuilds)
+#
+# Red: upstream main before the #6767 PR. Advisory in dtf-advisory's
+# composer-gateway-6767-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: well under a minute. Each Remote revalidates its metadata after
+# one second so every client step reads a new gateway document.
+PROFILES="storage.filesystem upstreams.mock-composer-gateway client.composer"
+ORACLE="oracle.sh"
+COVERS="6767"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
