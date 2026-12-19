@@ -1,0 +1,65 @@
+# =============================================================================
+# profiles/client.terraform-remote-modules.yml - a Terraform Remote on the real
+# public registry, with an egress the oracle can cut, and an OpenTofu CLI
+# =============================================================================
+# Adds three services (pair with client.terraform for the terraform CLI):
+#   * caddy-tfr, a caddy:2 TLS terminator aliased as `tfr.dtf.local`
+#     (harness/tiers/terraform-remote-module-outage/fixtures/Caddyfile.front):
+#     /.well-known/terraform.json answers
+#     {"modules.v1":"/terraform/tf-remote-7310/v1/modules/"}, so a registry
+#     address `tfr.dtf.local/<ns>/<name>/<provider>` resolves on that Remote
+#     with the real registry namespace, everything else goes to the backend;
+#   * tf-egress, a caddy:2 aliased as `registry.dtf.local` and
+#     `codeload.dtf.local` (Caddyfile.egress) that forwards plain HTTP to
+#     https://registry.terraform.io and https://codeload.github.com. The Remote's
+#     upstream and TERRAFORM_MODULE_CODELOAD_URL point at it, so stopping it
+#     takes both away from the backend only (the clients keep their network);
+#   * client-tofu, the OpenTofu CLI, idling for `docker exec`.
+# Needs UPSTREAM_ALLOW_PRIVATE_IPS=true (tf-egress is on the compose network).
+#
+# Required vars (exported by run.sh): DTF_SLOT, DTF_DIR.
+# =============================================================================
+services:
+  backend:
+    environment:
+      TERRAFORM_MODULE_CODELOAD_URL: http://codeload.dtf.local
+
+  caddy-tfr:
+    image: caddy:2
+    container_name: ak-dtf${DTF_SLOT}-caddy-tfr
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    volumes:
+      - "${DTF_DIR}/harness/tiers/terraform-remote-module-outage/fixtures/Caddyfile.front:/etc/caddy/Caddyfile:ro"
+    security_opt:
+      - label=disable
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      dtf:
+        aliases:
+          - tfr.dtf.local
+
+  tf-egress:
+    image: caddy:2
+    container_name: ak-dtf${DTF_SLOT}-tf-egress
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    volumes:
+      - "${DTF_DIR}/harness/tiers/terraform-remote-module-outage/fixtures/Caddyfile.egress:/etc/caddy/Caddyfile:ro"
+    security_opt:
+      - label=disable
+    networks:
+      dtf:
+        aliases:
+          - registry.dtf.local
+          - codeload.dtf.local
+
+  client-tofu:
+    image: ghcr.io/opentofu/opentofu:1.8.8
+    container_name: ak-dtf${DTF_SLOT}-client-tofu
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["sleep infinity"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [dtf]
