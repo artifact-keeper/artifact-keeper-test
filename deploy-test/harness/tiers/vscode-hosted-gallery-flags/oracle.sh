@@ -45,7 +45,7 @@ flags_of(){ jq -r '.results[0].extensions[]? | "\(.publisher.publisherName).\(.e
 # all_public <out> -> 0 when the answer lists at least one extension and every one has flags "public"
 all_public(){ jq -e '(.results[0].extensions | length) > 0 and all(.results[0].extensions[]; .flags == "public")' "$1" >/dev/null 2>&1; }
 
-begin_suite "vscode-hosted-gallery-flags (#6514)"
+begin_suite "vscode-hosted-gallery-flags (#6514, #7329)"
 
 begin_test "setup: a hosted vscode repository with one published extension, a Virtual over it"
 ERR=""
@@ -83,5 +83,36 @@ else fail "#6514: search answer ${cs}, flags: $(flags_of "$WORK/search.json" | t
 begin_test "FIX #6514: a Virtual over the hosted repository answers \"flags\":\"public\" too"
 if [ "$cv" = "200" ] && all_public "$WORK/virt.json"; then pass
 else fail "#6514: virtual answer ${cv}, flags: $(flags_of "$WORK/virt.json" | tr '\n' ';')" "$(head -c 400 "$WORK/virt.json")"; fi
+
+begin_test "FIX #7329: latest keeps the newest listed build of each platform on Local and Virtual"
+ERR=""
+for build in 1.0.0:linux-x64 2.0.0:darwin-arm64 3.0.0:linux-x64; do
+  file="$WORK/$build.vsix"
+  python3 -I "$MAKE_VSIX" "$file" "$P" platforms "${build%:*}" --target "${build#*:}" || ERR+=" fixture $build;"
+  c="$(publish "$H" "$file")"
+  case "$c" in 2*) ;; *) ERR+=" publish $build -> $c;" ;; esac
+done
+if [ -n "$ERR" ]; then infra_fail "platform setup failed:$ERR"; end_suite; exit $?; fi
+
+# Compare the complete set, so a response with both Linux releases fails too.
+builds_of(){
+  jq -r '(.results[0].extensions[0] // .) | [.versions[] | .version + ":" + .targetPlatform] | sort | join(",")' "$1"
+}
+expected="2.0.0:darwin-arm64,3.0.0:linux-x64"
+for repo in "$H" "$V"; do
+  c="$(curl -s --max-time 30 -o "$WORK/latest.json" -w '%{http_code}' "$BASE/vscode/$repo/gallery/$P/platforms/latest")"
+  got="$(builds_of "$WORK/latest.json")"
+  echo "$repo latest HTTP $c: $got"
+  if [ "$c" != 200 ] || [ "$got" != "$expected" ]; then ERR+=" $repo latest ($c) $got;"; fi
+  for flags in 515 3; do
+    want="$expected"
+    if [ "$flags" = 3 ]; then want="1.0.0:linux-x64,$expected"; fi
+    c="$(gq "$repo" "$(q_name "$P.platforms" "$flags")" "$WORK/platforms.json")"
+    got="$(builds_of "$WORK/platforms.json")"
+    echo "$repo flags $flags HTTP $c: $got"
+    if [ "$c" != 200 ] || [ "$got" != "$want" ]; then ERR+=" $repo flags $flags ($c) $got;"; fi
+  done
+done
+if [ -z "$ERR" ]; then pass; else fail "unexpected platform builds:$ERR"; fi
 
 end_suite
