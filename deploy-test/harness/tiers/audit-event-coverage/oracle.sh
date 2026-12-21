@@ -454,8 +454,10 @@ if [ -n "$QB_ID" ]; then
 else fail "upload for the reject case failed"; fi
 
 # ---- promotion --------------------------------------------------------------
-# Public repos: approval is executed by a SECOND admin (four-eyes), and the
-# promotion tenant gate admits a non-owner only on a public repository.
+# Public repos: approval is executed by a SECOND admin (four-eyes). The
+# promotion tenant gate admits a non-owner on a public SOURCE, but a target
+# takes a grant even when public (GHSA-gj2p-hv3v-g2cr), so the approver is
+# granted both repositories below.
 STG="aec-stg-${SLOT}-${SUF}"; REL="aec-rel-${SLOT}-${SUF}"; STGR="aec-stgr-${SLOT}-${SUF}"
 STG_ID="$(mkrepo "$STG" staging true)"
 REL_ID="$(mkrepo "$REL" local true)"
@@ -503,6 +505,10 @@ APPROVER_TOKEN=""
 [ -n "$APPROVER_ID" ] && APPROVER_TOKEN="$(login_as "$APPROVER" "$APPROVER_PASS")"
 begin_test "setup: a second admin to review approvals"
 if [ -n "$APPROVER_TOKEN" ]; then pass; else infra_fail "could not create/log in the approver admin"; end_suite; fi
+for _rid in "$STG_ID" "$REL_ID"; do
+  call POST /api/v1/permissions "{\"principal_type\":\"user\",\"principal_id\":\"${APPROVER_ID}\",\"target_type\":\"repository\",\"target_id\":\"${_rid}\",\"actions\":[\"read\",\"write\"]}"
+  ok || infra_fail "could not grant the approver ${_rid}: ${CODE}"
+done
 
 request_approval() {  # ARTIFACT_ID -> echoes approval id
   call POST /api/v1/approval/request "{\"source_repository\":\"${STG}\",\"target_repository\":\"${REL}\",\"artifact_id\":\"$1\"}"

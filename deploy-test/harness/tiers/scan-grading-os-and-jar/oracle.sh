@@ -260,19 +260,29 @@ fi
 # =============================================================================
 # #5628 rescan of a release-pinned vulnerable .deb / .rpm
 # =============================================================================
-# A rescan has no request, so it cannot pin the release: it catalogs the one
-# package and matches nothing. Since #5711 it is refused (503
+# A rescan has no request, so it cannot pin the release from one: it catalogs
+# the one package and matches nothing. Since #5711 it is refused (503
 # RESCAN_REQUEST_PINNED, no Retry-After) and the stored verdict and pin stay.
+# Since GHSA-x3mh-8r9w-7f29 a rescan grades an operating-system package on the
+# release its stored verdict was graded on, so it may instead answer 200 with
+# the same vulnerable verdict. Either way the verdict, the pin and the refused
+# next pull must not move.
 for fmt in deb rpm; do
   if [ "$fmt" = deb ]; then key="$DEB"; dg="$DEB_VULN_D"; suffix="${DEB_VULN##*/}"; else key="$RPM"; dg="$RPM_VULN_D"; suffix="${RPM_VULN##*/}"; fi
-  begin_test "FIX #5628: a proxy rescan of the release-pinned vulnerable ${suffix} is refused and keeps the vulnerable verdict (was 200 clean, verdict overwritten)"
+  begin_test "FIX #5628: a proxy rescan of the release-pinned vulnerable ${suffix} keeps the vulnerable verdict, refused or graded on the stored release (was 200 clean, verdict overwritten)"
   path=$(cached_path "$key" "$suffix")
   pin0=$(psql_q "SELECT coalesce(pin_identity,'') FROM proxy_scan_results WHERE checksum_sha256='${dg}' ORDER BY scanned_at DESC LIMIT 1")
   rescan "$key" "${path:-$suffix}"
   v1=$(verdict_of "$dg")
   pin1=$(psql_q "SELECT coalesce(pin_identity,'') FROM proxy_scan_results WHERE checksum_sha256='${dg}' ORDER BY scanned_at DESC LIMIT 1")
   if [ "$fmt" = deb ]; then pull "${D}/${DEB}/${DEB_VULN}"; else pull "${R}/${RPM}/${RPM_VULN}"; fi
-  if [ "$RST" = "503" ] && [ "$(rjson .code)" = "RESCAN_REQUEST_PINNED" ] && [ "$v1" = "vulnerable" ] \
+  rescan_ok=0
+  if [ "$RST" = "503" ] && [ "$(rjson .code)" = "RESCAN_REQUEST_PINNED" ]; then
+    rescan_ok=1
+  elif [ "$RST" = "200" ] && [ "$(rjson .state)" = "vulnerable" ] && [ "$(rjson .findings_count)" -gt 0 ] 2>/dev/null; then
+    rescan_ok=1
+  fi
+  if [ "$rescan_ok" = 1 ] && [ "$v1" = "vulnerable" ] \
      && [ -n "$pin0" ] && [ "$pin1" = "$pin0" ] && [ "$ST" = "403" ]; then
     pass
   else
