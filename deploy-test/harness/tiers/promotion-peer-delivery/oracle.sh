@@ -104,9 +104,10 @@ begin_test "SETUP: instance B is up, staging and release repositories on A, rele
 SETUP_ERR=""
 curl -sf --max-time 10 "${B}/health" >/dev/null 2>&1 || SETUP_ERR="instance B not healthy at ${B};"
 declare -A RID=()
-# The generic pair is public on A: the approver is a second admin with no
-# grant on the requester's repositories, and the approval route checks the
-# approver's tenant access to source and target (#3331).
+# The generic pair is public on A. The approver is a second admin, and the
+# approval route checks the approver's tenant access to source and target
+# (#3331); since GHSA-gj2p-hv3v-g2cr a public target takes a grant too, so the
+# approver is granted the pair once it exists (below).
 for spec in "$OSTG:docker:staging:false" "$OREL:docker:local:false" "$GSTG:generic:staging:true" "$GREL:generic:local:true"; do
   IFS=: read -r k f t pub <<<"$spec"
   RID[$k]="$(repo_create "$A" "$k" "$f" "$t" "$pub")"
@@ -162,6 +163,16 @@ APPROVER_ID="$(create_dedicated_admin "$APPROVER_USER" "$APPROVER_PASS")" || APP
 APPROVER_TOKEN=""
 [ -n "$APPROVER_ID" ] && APPROVER_TOKEN="$(login_as "$APPROVER_USER" "$APPROVER_PASS")"
 [ -n "$APPROVER_TOKEN" ] || SETUP_ERR="${SETUP_ERR} could not create the approver admin;"
+# A target takes a grant even when public (GHSA-gj2p-hv3v-g2cr), so the
+# approver, who performs the approved promotion, is granted the generic pair.
+if [ -n "$APPROVER_ID" ]; then
+  for k in "$GSTG" "$GREL"; do
+    c="$(code -u "$AUTH" -X POST -H 'Content-Type: application/json' \
+      -d "{\"principal_type\":\"user\",\"principal_id\":\"${APPROVER_ID}\",\"target_type\":\"repository\",\"target_id\":\"${RID[$k]:-x}\",\"actions\":[\"read\",\"write\"]}" \
+      "${A}/api/v1/permissions")"
+    case "$c" in 2??) ;; *) SETUP_ERR="${SETUP_ERR} grant approver ${k} -> ${c};" ;; esac
+  done
+fi
 if [ -n "$SETUP_ERR" ]; then infra_fail "setup could not complete: ${SETUP_ERR}"; end_suite; exit $?; fi
 echo "-- peer ${PEER_ID}; manifest ${MAN_D}"
 pass
