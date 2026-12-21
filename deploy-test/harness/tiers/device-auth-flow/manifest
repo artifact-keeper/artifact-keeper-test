@@ -28,6 +28,12 @@
 #   * signing out the approving session after approval voids it: the next
 #     poll is invalid_grant + DEVICE_TOKEN_REJECTED (approver_sessions_revoked).
 #   * codes are stored as SHA-256 digests only; audit rows for every step.
+#   * artifact-keeper#7323: a token an admin approved with promote:artifacts
+#     promotes (single and bulk) and rejects. It is not an effective admin
+#     (no `admin` scope), so only the scope lets it through; 1.13.2 honoured
+#     that scope on API tokens only and answered 403. A device token without
+#     the scope and an unscoped non-admin session stay 403, and
+#     skip_policy_check stays admin-only.
 #
 # THE GATES
 #   (FIX)      the flow and every refusal above. RED on 1.11.3, where no
@@ -39,6 +45,7 @@
 #
 # RATE_LIMIT_ENABLED=false: ~60 calls back to back from one IP. The device
 # failed-code throttle under test ignores RATE_LIMIT_ENABLED by design.
+COVERS="7323"
 PROFILES="storage.filesystem auth.device"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"

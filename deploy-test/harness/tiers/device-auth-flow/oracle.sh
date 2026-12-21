@@ -5,6 +5,7 @@
 #         pending, slow_down, approve as a non-admin, redeem once, scope cap,
 #         throttle, refused approvers, sign-out voiding, audit trail, and the
 #         DEVICE_AUTH_ENABLED kill switch.
+#   #7323 a device token approved with promote:artifacts promotes and rejects.
 # See the manifest for THE FEATURE and the gates.
 #
 # run.sh exported BASE_URL, DB_CONTAINER, ADMIN_PASS, RUN_ID, DTF_SLOT,
@@ -328,6 +329,70 @@ note "device audit rows: $N"
 LEAK=$(db "SELECT count(*) FROM audit_log WHERE details::text LIKE '%${FLOW_A_DC}%' OR details::text LIKE '%${FLOW_A_UC}%' OR details::text LIKE '%${FLOW_A_UC/-/}%'")
 [ "$LEAK" = "0" ] || fail_g "$LEAK audit rows contain a device or user code in clear"
 finish_case "device audit trail"
+
+# ---------------------------------------------------------------------------
+# artifact-keeper#7323: promote:artifacts on a device token. The admin
+# approves, so the token is minted for the admin, but its scope list has no
+# `admin`, so the middleware drops the admin flag and the token can promote
+# only through promote:artifacts. Before the fix the promotion handlers
+# trusted that scope on API tokens only: single, bulk and reject answered 403.
+# ---------------------------------------------------------------------------
+begin_test "FIX #7323 a device token approved with promote:artifacts promotes (single, bulk) and rejects; without the scope, or as an unscoped non-admin session, 403; skip_policy_check stays admin-only"
+reset_case
+# device_token <scopes> -> the access token of a flow the admin approved (empty on failure)
+device_token(){
+  start_flow "$1"
+  decide approve "Bearer $ADMIN_TOKEN" "$UC" >/dev/null
+  sleep "$INTERVAL"
+  poll "$DC" >/dev/null
+  body | jqr '.access_token // empty'
+}
+# promote_as <token> <route under the staging repository> <json> -> status; body in $W/body
+promote_as(){
+  curl -s -o "$W/body" -w '%{http_code}' -X POST -H "Authorization: Bearer $1" \
+    -H 'Content-Type: application/json' -d "$3" "$BASE/api/v1/promotion/repositories/$PSTG/$2" || echo 000
+}
+# staged_id <file name> -> its artifact id in the staging repository once listed (empty on timeout)
+staged_id(){
+  wait_until "$1 listed in $PSTG" 20 repo_lists_artifact "$PSTG" "$1" || return 0
+  api_get "/api/v1/repositories/$PSTG/artifacts" 2>/dev/null \
+    | jq -r --arg n "$1" '(if type == "array" then . else .items // [] end)[] | select((.path // .name) | endswith($n)) | .id' 2>/dev/null | head -1
+}
+PSTG="dtf-dev-stg-${SUF}"; PREL="dtf-dev-rel-${SUF}"
+create_repo "$PSTG" generic staging || fail_g "could not create the staging repository $PSTG"
+create_repo "$PREL" generic local || fail_g "could not create the release repository $PREL"
+for f in single bulk held; do
+  printf 'dtf-7323-%s-%s\n' "$f" "$SUF" > "$W/$f.bin"
+  api_upload "/api/v1/repositories/$PSTG/artifacts/dtf/$f.bin" "$W/$f.bin" >/dev/null || fail_g "upload of $f.bin to $PSTG failed"
+done
+SID=$(staged_id single.bin); BID=$(staged_id bulk.bin); HID=$(staged_id held.bin)
+[ -n "$SID" ] && [ -n "$BID" ] && [ -n "$HID" ] || fail_g "staged artifact ids missing (single '$SID', bulk '$BID', held '$HID')"
+PT=$(device_token "read:artifacts write:artifacts promote:artifacts")
+NT=$(device_token "read:artifacts write:artifacts")
+[ -n "$PT" ] && [ -n "$NT" ] || fail_g "an admin-approved device flow issued no token"
+note "promote token scopes: $(jwt_claims "$PT" | jq -c '.scopes' 2>/dev/null)"
+[ "$(jwt_claims "$PT" | jqr '(.scopes // [])|sort|join(" ")')" = "promote:artifacts read:artifacts write:artifacts" ] \
+  || fail_g "the device token does not carry exactly the approved scopes"
+TO="{\"target_repository\":\"$PREL\"}"
+C=$(promote_as "$PT" "artifacts/$SID/promote" "$TO"); note "single promote with the scope -> $C $(body | head -c 160)"
+[ "$C" = "200" ] && [ "$(body | jqr '.promoted')" = "true" ] || fail_g "single promote answered $C promoted='$(body | jqr '.promoted')' (expected 200, true)"
+C=$(promote_as "$PT" "promote" "{\"target_repository\":\"$PREL\",\"artifact_ids\":[\"$BID\"]}"); note "bulk promote with the scope -> $C $(body | head -c 160)"
+[ "$C" = "200" ] && [ "$(body | jqr '.promoted')" = "1" ] || fail_g "bulk promote answered $C promoted='$(body | jqr '.promoted')' (expected 200, 1)"
+C=$(promote_as "$PT" "artifacts/$HID/promote" "{\"target_repository\":\"$PREL\",\"skip_policy_check\":true}"); note "skip_policy_check with the scope -> $C $(body | head -c 160)"
+[ "$C" = "403" ] && [[ "$(body | jqr '.message')" == *skip_policy_check* ]] || fail_g "skip_policy_check answered $C '$(body | jqr '.message')' (expected 403 naming skip_policy_check)"
+C=$(promote_as "$NT" "artifacts/$HID/promote" "$TO"); note "device token without the scope -> $C"
+[ "$C" = "403" ] || fail_g "a device token without promote:artifacts answered $C (expected 403)"
+C=$(promote_as "$T1" "artifacts/$HID/promote" "$TO"); note "unscoped non-admin session -> $C"
+[ "$C" = "403" ] || fail_g "an unscoped non-admin session answered $C (expected 403)"
+C=$(promote_as "$PT" "artifacts/$HID/reject" '{"reason":"dtf artifact-keeper#7323"}'); note "reject with the scope -> $C $(body | head -c 160)"
+[ "$C" = "200" ] && [ "$(body | jqr '.rejected')" = "true" ] || fail_g "reject answered $C rejected='$(body | jqr '.rejected')' (expected 200, true)"
+wait_until "bulk.bin listed in $PREL" 20 repo_lists_artifact "$PREL" bulk.bin || true
+LIST=$(api_get "/api/v1/repositories/$PREL/artifacts" 2>/dev/null || true)
+for f in single.bin bulk.bin; do
+  case "$LIST" in *"$f"*) ;; *) fail_g "$f is not listed in $PREL after its promotion" ;; esac
+done
+case "$LIST" in *held.bin*) fail_g "held.bin reached $PREL although every promotion of it was refused" ;; esac
+finish_case "a device token granted promote:artifacts cannot promote or reject"
 
 # ---------------------------------------------------------------------------
 # CONTROL: the kill switch. Recreate ONLY the backend on the same compose
