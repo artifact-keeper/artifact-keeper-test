@@ -38,6 +38,13 @@ else
   fail "could not create repos"
 fi
 
+# The approver performs the promotion, so it needs a grant on both
+# repositories (GHSA-gj2p-hv3v-g2cr: a public target is no longer enough).
+if [ -n "$APPROVER_TOKEN" ]; then
+  grant_repo_permission user "$APPROVER_ID" "$STAGING_KEY" '["read","write"]' || true
+  grant_repo_permission user "$APPROVER_ID" "$RELEASE_KEY" '["read","write"]' || true
+fi
+
 begin_test "Upload artifact to staging"
 echo "needs-approval-${RUN_ID}" > "${WORK_DIR}/artifact.bin"
 if api_upload "/api/v1/repositories/${STAGING_KEY}/artifacts/pkg/artifact.bin" \
