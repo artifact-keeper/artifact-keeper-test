@@ -1403,6 +1403,33 @@ create_local_repo() {
   create_repo "$1" "$2" "local"
 }
 
+# grant_repo_permission PRINCIPAL_TYPE PRINCIPAL_ID REPO_KEY ACTIONS_JSON
+#
+# Give a user or service account a permission on a repository, as the current
+# admin ('["read","write"]'). A promotion takes a grant on its target even when
+# the target is public (GHSA-gj2p-hv3v-g2cr): an admin that did not create the
+# target, such as a four-eyes approver, or a service account token, needs one.
+# Before that fix a public target passed without one, so granting is harmless
+# on every line. Returns 0 on a 2xx.
+grant_repo_permission() {
+  local ptype="$1" pid="$2" key="$3" actions="$4" repo_id status
+  repo_id=$(curl -s $CURL_TIMEOUT -H "$(auth_header)" "${BASE_URL}/api/v1/repositories/${key}" 2>/dev/null \
+    | jq -r '.id // empty' 2>/dev/null) || repo_id=""
+  if [ -z "$repo_id" ]; then
+    echo "grant_repo_permission: repository ${key} not found" >&2
+    return 1
+  fi
+  status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT -X POST \
+    -H "$(auth_header)" -H "Content-Type: application/json" \
+    -d "$(jq -cn --arg pt "$ptype" --arg p "$pid" --arg r "$repo_id" --argjson a "$actions" \
+          '{principal_type:$pt,principal_id:$p,target_type:"repository",target_id:$r,actions:$a}')" \
+    "${BASE_URL}/api/v1/permissions" 2>/dev/null) || status="000"
+  if [ "${status:0:1}" != "2" ]; then
+    echo "grant_repo_permission: ${ptype} ${pid} on ${key} failed: HTTP ${status}" >&2
+    return 1
+  fi
+}
+
 # ---------------------------------------------------------------------------
 # User / group helpers
 #
