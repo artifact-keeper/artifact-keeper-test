@@ -91,6 +91,11 @@ if resp=$(api_post "/api/v1/service-accounts" \
   fi
 fi
 if [ -n "$SA_TOKEN" ] && [ "$SA_TOKEN" != "null" ]; then
+  # A promotion takes a grant on both repositories (GHSA-gj2p-hv3v-g2cr: a
+  # public target is no longer enough), so the controls below reach the
+  # policy gate rather than the tenant gate.
+  grant_repo_permission service_account "$SA_ID" "$STAGING_KEY" '["read","write"]' || true
+  grant_repo_permission service_account "$SA_ID" "$RELEASE_KEY" '["read","write"]' || true
   pass
 else
   # No token -> every assertion below is impossible; stop here.

@@ -229,7 +229,11 @@ check_target project
 begin_test "#4639 fix: an artifact-target rule reports name@version (create, list, detail)"
 check_target artifact
 
-begin_test "#4639 control: after the target group is deleted its rule survives and reports target_name null"
+# Before #7227 the rule survived its group and reported target_name null.
+# Since #7227 deleting the group drops its rules, so the rule is gone (404).
+# Either is correct; what must never happen is a rule that still names the
+# deleted group, or a 5xx.
+begin_test "#4639 control: after the target group is deleted its rule reports target_name null, or is dropped with the group (#7227)"
 c="$(req DELETE "/api/v1/groups/${TGROUP_ID}" "$AT")"
 if [ "${c:0:1}" != "2" ]; then
   infra_fail "delete target group: HTTP ${c}" "$(body | head -c 300)"
@@ -238,6 +242,7 @@ else
   dn="$(body | jq -r 'if has("target_name") then (.target_name // "null") else "ABSENT" end' 2>/dev/null)"
   tid="$(body | jq -r '.target_id // empty' 2>/dev/null)"
   if [ "$c" = "200" ] && [ "$dn" = "null" ] && [ "$tid" = "$TGROUP_ID" ]; then pass
+  elif [ "$c" = "404" ]; then pass
   else fail "deleted-group rule: HTTP ${c}, target_name='${dn}', target_id='${tid}'" "$(body | head -c 300)"; fi
 fi
 
