@@ -4,6 +4,8 @@
 #   #5140 a crate whose Cargo.toml says `readme = false` (or true) keeps its
 #         identity and is scanned, not withheld 423 forever
 #   #5143 a crate is graded on its own coordinate, not on its bundled Cargo.lock
+#   #6440 ... nor on another ecosystem's lockfiles it bundles, unless it can run
+#         code at build time (a build script or a proc-macro)
 #   #5148 an npm tarball whose package.json sits past the 10000-entry metadata
 #         cap still establishes its identity; a refusal names the real cause
 #         (scan_identity_unestablished), not a retryable scan_pending
@@ -210,6 +212,32 @@ for name in dtf-withlock dtf-lockdeep; do
   pull "${C}/${CR_FC}/${p}"
   d=$(fx_sha "/cargo/${p}")
   if [ "$ST/$SCAN" = "200/clean" ] && [ "$BSHA" = "$d" ] && [ "$(verdict_of "$d")" = "clean" ]; then
+    pass
+  else
+    fail "status=${ST} scan='${SCAN}' body=$(snippet) verdict='$(verdict_of "$d")'"
+  fi
+done
+
+# =============================================================================
+# #6440 Cargo: bundled lockfiles of other ecosystems
+# =============================================================================
+begin_test "FIX #6440: a crate with no build script or proc-macro bundling package-lock.json (lodash 4.17.15), go.mod/go.sum and composer.lock is graded on its own coordinate: 200 clean (was 403)"
+p="$(crate_dl dtf-foreignlock 1.0.0)"
+pull "${C}/${CR_FC}/${p}"
+d=$(fx_sha "/cargo/${p}")
+if [ "$ST/$SCAN" = "200/clean" ] && [ "$BSHA" = "$d" ] && [ "$(verdict_of "$d")" = "clean" ]; then
+  pass
+else
+  fail "status=${ST} scan='${SCAN}' body=$(snippet) verdict='$(verdict_of "$d")'"
+fi
+
+for spec in "dtf-foreignbuild|a build.rs" "dtf-foreignmacro|a legacy [lib] crate-type proc-macro"; do
+  IFS='|' read -r name what <<<"$spec"
+  begin_test "CONTROL #6440: the same lockfiles in a crate with ${what} (which can install from them at build time) stay graded: 403 scan_blocked"
+  p="$(crate_dl "$name" 1.0.0)"
+  pull "${C}/${CR_FC}/${p}"
+  d=$(fx_sha "/cargo/${p}")
+  if [ "$ST" = "403" ] && [ "$(body_err)" = "scan_blocked" ] && [ "$(verdict_of "$d")" = "vulnerable" ]; then
     pass
   else
     fail "status=${ST} scan='${SCAN}' body=$(snippet) verdict='$(verdict_of "$d")'"

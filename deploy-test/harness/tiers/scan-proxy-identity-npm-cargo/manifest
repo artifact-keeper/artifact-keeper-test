@@ -1,6 +1,6 @@
 # DTF tier manifest: scan-proxy-identity-npm-cargo
 #   (artifact-keeper#5140, #5143, #5148, #5149, #5231; all fixed on main for
-#   1.12.0, none on the 1.11.x line)
+#   1.12.0, none on the 1.11.x line; #6440 fixed on main after 1.12.4)
 # Profile-set: filesystem + a run-time-filled upstream (upstreams.mock-files,
 # a stdlib-python server on 172.16.<slot>.76 whose files the oracle writes
 # over a control API) + limits.scan-one-permit (MAX_CONCURRENT_SCAN_EXTRACTIONS
@@ -18,6 +18,12 @@
 # #5143  A pinned .crate was graded on every package in its OWN bundled
 #        Cargo.lock (the author's build, which no consumer installs), so a
 #        crate locking crossbeam-deque 0.7.3 was blocked 403.
+# #6440  After #5143 a .crate was still graded on the lockfiles of OTHER
+#        ecosystems it bundles as test fixtures or examples (package-lock.json,
+#        go.mod/go.sum, composer.lock), which cargo never installs from:
+#        rustls-platform-verifier, sea-orm and sea-schema were blocked 403.
+#        Since #6442 they are dropped too, unless the crate has a build script
+#        or is a proc-macro (its code could install from them).
 # #5148  npm identity was read from package/package.json with the 10000-entry
 #        ingest cap; a tarball whose package.json sits past entry 10000 never
 #        established an identity and got 423 `scan_pending` ("artifact is
@@ -40,6 +46,9 @@
 #                    under fail_closed (twice), verdict clean;
 #              #5143 crates shipping a Cargo.lock (at the root, and nested at
 #                    fuzz/) that locks crossbeam-deque 0.7.3: 200 clean;
+#              #6440 a build = false crate bundling a package-lock.json (lodash
+#                    4.17.15), go.mod/go.sum and composer.lock: 200 clean
+#                    (RED on 1.12.4);
 #              #5148 a tarball with 10050 entries before package/package.json:
 #                    200 clean; the same shape declaring another version: 423
 #                    scan_identity_unestablished and no verdict row;
@@ -51,11 +60,13 @@
 #              byte-exact with no X-AK-Scan; an ordinary npm package and a
 #              crate with readme = "README.md" are 200 clean under fail_closed;
 #              lodash 4.17.15 and regex 1.5.4 are still graded on their own
-#              coordinate and blocked 403 scan_blocked.
+#              coordinate and blocked 403 scan_blocked; the #6440 lockfiles in
+#              a crate with a build.rs, or a legacy crate-type proc-macro,
+#              stay graded: 403 scan_blocked.
 #
 # RATE_LIMIT_ENABLED=false: a burst of concurrent pulls.
 # UPSTREAM_ALLOW_PRIVATE_IPS=true: the mock upstream is on a private subnet.
-COVERS="5140 5143 5148 5149 5231"
+COVERS="5140 5143 5148 5149 5231 6440"
 PROFILES="storage.filesystem upstreams.mock-files limits.scan-one-permit"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
