@@ -1,0 +1,70 @@
+# Tiers and test scripts that no release-gate job runs, each a known gap.
+#
+# scripts/check-gate-registration.sh fails on an unwired item that is not
+# listed here, and on an entry whose item has since been wired or removed, so
+# the list only shrinks unless someone adds a line on purpose.
+#
+# One entry per line: kind|name|reason|#issue, kind being tier or script. A
+# line starting with # is a comment.
+tier|age-gate-review-reopen|unwired at audit 2026-12-21|#1084
+tier|artifact-quarantine-listing|unwired at audit 2026-12-21|#1084
+tier|backup-custom-name|unwired at audit 2026-12-21|#1084
+tier|backup-exclude-repos|unwired at audit 2026-12-21|#1084
+tier|backup-reclaim|unwired at audit 2026-12-21|#1084
+tier|backup-s3-bucket|unwired at audit 2026-12-21|#1084
+tier|bounded-download-dispatch|unwired at audit 2026-12-21|#1084
+tier|composer-metadata-preserve|unwired at audit 2026-12-21|#1084
+tier|cran-rubygems-download-url|unwired at audit 2026-12-21|#1084
+tier|curation-global-popularity|unwired at audit 2026-12-21|#1084
+tier|curation-global-publisher-trust|unwired at audit 2026-12-21|#1084
+tier|curation-multiformat-enforce|unwired at audit 2026-12-21|#1084
+tier|curation-rule-types|unwired at audit 2026-12-21|#1084
+tier|debian-encoded-separator|unwired at audit 2026-12-21|#1084
+tier|download-async-events|unwired at audit 2026-12-21|#1084
+tier|gcs-custom-endpoint|unwired at audit 2026-12-21|#1084
+tier|incremental-backup-since|unwired at audit 2026-12-21|#1084
+tier|ingest-tenant-fairness|unwired at audit 2026-12-21|#1084
+tier|maven-files-casing|unwired at audit 2026-12-21|#1084
+tier|maven-grouped-name|unwired at audit 2026-12-21|#1084
+tier|maven-grouped-name-keyset|unwired at audit 2026-12-21|#1084
+tier|maven-metadata-clear-on-delete|unwired at audit 2026-12-21|#1084
+tier|mesh-delete-propagation|unwired at audit 2026-12-21|#1084
+tier|mesh-mixed-version|unwired at audit 2026-12-21|#1084
+tier|mesh-partition-heal|unwired at audit 2026-12-21|#1084
+tier|mesh-replication|unwired at audit 2026-12-21|#1084
+tier|mesh-schedule|unwired at audit 2026-12-21|#1084
+tier|nexus-go-apt|unwired at audit 2026-12-21|#1084
+tier|nexus-group-virtual|unwired at audit 2026-12-21|#1084
+tier|nuget-remote-search|unwired at audit 2026-12-21|#1084
+tier|oci-conformance|unwired at audit 2026-12-21|#1084
+tier|popularity-homoglyph-affix|unwired at audit 2026-12-21|#1084
+tier|proxy-cache-commit-after-gate|unwired at audit 2026-12-21|#1084
+tier|proxy-upstream-url|unwired at audit 2026-12-21|#1084
+tier|pypi-conformance|unwired at audit 2026-12-21|#1084
+tier|pypi-contenttype|unwired at audit 2026-12-21|#1084
+tier|repository-patch-clears-null|unwired at audit 2026-12-21|#1084
+tier|rpm-hosted-repodata-precomputed|unwired at audit 2026-12-21|#1084
+tier|search-gin-2871|unwired at audit 2026-12-21|#1084
+tier|storage-prefix-rollup|unwired at audit 2026-12-21|#1084
+tier|suffix-format-index-paths|unwired at audit 2026-12-21|#1084
+tier|virtual-no-transfer|unwired at audit 2026-12-21|#1084
+tier|virtual-pypi-platform-wheel|unwired at audit 2026-12-21|#1084
+script|tests/api/test-api-v1-unknown-path-404-6299.sh|unwired at audit 2026-12-21|#1084
+script|tests/api/test-json-validation-400-1368.sh|unwired at audit 2026-12-21|#1084
+script|tests/formats/test-oci-cross-repo-concurrent-push.sh|unwired at audit 2026-12-21|#1084
+script|tests/mesh/test-artifact-sync.sh|unwired at audit 2026-12-21|#1084
+script|tests/mesh/test-backoff-backpressure.sh|unwired at audit 2026-12-21|#1084
+script|tests/mesh/test-bandwidth-limit.sh|unwired at audit 2026-12-21|#1084
+script|tests/mesh/test-bidirectional-conflict.sh|unwired at audit 2026-12-21|#1084
+script|tests/mesh/test-heartbeat.sh|unwired at audit 2026-12-21|#1084
+script|tests/mesh/test-metadata-aggregation.sh|unwired at audit 2026-12-21|#1084
+script|tests/mesh/test-peer-degradation-recovery.sh|unwired at audit 2026-12-21|#1084
+script|tests/mesh/test-peer-failover.sh|unwired at audit 2026-12-21|#1084
+script|tests/mesh/test-peer-registration.sh|unwired at audit 2026-12-21|#1084
+script|tests/mesh/test-replication-schedule.sh|unwired at audit 2026-12-21|#1084
+script|tests/mesh/test-retroactive-sync.sh|unwired at audit 2026-12-21|#1084
+script|tests/mesh/test-sync-filter-application.sh|unwired at audit 2026-12-21|#1084
+script|tests/mesh/test-sync-policy.sh|unwired at audit 2026-12-21|#1084
+script|tests/release-gate/test-scan-completion-format-matrix.sh|unwired at audit 2026-12-21|#1084
+script|tests/resilience/test-metrics-inflight-leak.sh|unwired at audit 2026-12-21|#1084
+script|tests/scenarios/company-sim/test-company-sim.sh|unwired at audit 2026-12-21|#1084
