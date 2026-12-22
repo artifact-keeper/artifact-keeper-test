@@ -118,10 +118,11 @@ fi
 # ---------------------------------------------------------------------------
 
 # The repository's signing config references the key, so the repository goes
-# first. Its DELETE only queues a background job: it answers 202 with the job's
-# URL in Location, and the config row goes when the job deletes the repository
-# row. The old key answers 404 as soon as the job is queued, so only the job
-# status shows that the config row is gone.
+# first. Since 1.12.0 (artifact-keeper#4311, #4996) its DELETE only queues a
+# background job: it answers 202 with the job's URL in Location, and the config
+# row goes when the job deletes the repository row. The old key answers 404 as
+# soon as the job is queued, so only the job status shows that the config row is
+# gone. 1.11.x answers 200/204 with the rows already gone; nothing to wait for.
 
 # wait_until predicate: true once the job has reached a terminal status.
 repo_delete_job_ended() {
@@ -149,8 +150,12 @@ del_status=$(curl -s -D "${WORK_DIR}/repo-delete.headers" -o "${WORK_DIR}/repo-d
   "${BASE_URL}/api/v1/repositories/${REPO_KEY}") || del_status="000"
 JOB_URL=$(tr -d '\r' < "${WORK_DIR}/repo-delete.headers" 2>/dev/null \
   | awk 'tolower($1) == "location:" { print $2 }') || JOB_URL=""
-if [ "$del_status" != "202" ] || [ -z "$JOB_URL" ]; then
-  fail "DELETE of repository ${REPO_KEY} returned HTTP ${del_status}, Location '${JOB_URL}'; expected 202 and the delete job's URL" \
+if [ "$del_status" = "200" ] || [ "$del_status" = "204" ]; then
+  echo "  repository deleted synchronously (HTTP ${del_status})"
+  REPO_DELETED=true
+  pass
+elif [ "$del_status" != "202" ] || [ -z "$JOB_URL" ]; then
+  fail "DELETE of repository ${REPO_KEY} returned HTTP ${del_status}, Location '${JOB_URL}'; expected 202 with the delete job's URL, or 200/204" \
     "Response: $(head -c 500 "${WORK_DIR}/repo-delete.json" 2>/dev/null)"
 elif ! wait_until "repository delete job for ${REPO_KEY} to end" "$REPO_DELETE_TIMEOUT" repo_delete_job_ended; then
   fail "repository delete job ${JOB_URL} did not end within ${REPO_DELETE_TIMEOUT}s (last answer: ${JOB_LAST})" \
