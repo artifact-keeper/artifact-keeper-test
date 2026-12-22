@@ -174,7 +174,7 @@ else fail "pinned workflow: the job does not select itself by ${RETIRED}"; fi
 v_case 0 "pinned workflow: the retired job ran and passed" "$RETIRED" true "$(needs skipped $CL $RETIRED=success)"
 # shellcheck disable=SC2086
 v_case 0 "pinned workflow: the retired job is red, advisory as before" "$RETIRED" true "$(needs skipped $CL $RETIRED=failure)"
-v_case 1 "pinned workflow: the deploy for it failed" "$RETIRED" true "$(needs skipped version-set-integrity=success clean-install-smoke=success deploy=failure)"
+v_case 1 "pinned workflow: the deploy for it failed" "$RETIRED" true "$(needs skipped version-set-integrity=success clean-install-smoke=success deploy=failure $RETIRED=skipped)"
 
 # Under a workflow without the job.
 # shellcheck disable=SC2086
