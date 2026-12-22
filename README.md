@@ -56,9 +56,9 @@ This describes a full run (`test_suite: all`, `only_jobs` empty). The authority 
 | `real-flow-smoke`, `scan-completion-gate`, `sbom-correctness-gate`, `pinned-cve-gate`, `pinned-cve-image-gate` | Scripts in `tests/release-gate/` |
 | `format-tests` | The format scripts named in a batch |
 | `format-tests-registration-check` | `scripts/check-formats-registration.sh`, a static check of the batch and audit-exclusion lists. It runs no tests |
-| `security-tests` | `tests/security/`, except `test-scan-completes.sh` |
+| `security-tests` | `tests/security/` |
 | `compatibility-tests`, `repo-tests`, `promotion-tests`, `rbac-tests`, `lifecycle-tests`, `webhook-tests`, `search-tests`, `platform-tests`, `auth-tests`, `admin-tests`, `pullthrough-tests` | The matching `tests/` directory |
-| `resilience-tests` | The `crash`, `restart`, `network` and `data` categories |
+| `resilience-tests` | The `crash`, `restart`, `network`, `storage` and `data` categories |
 | `build-dtf-probes`, `dtf-gate` | The DTF tiers named in a `dtf-gate` group |
 
 | Advisory (never blocks) | What it runs |
@@ -66,8 +66,6 @@ This describes a full run (`test_suite: all`, `only_jobs` empty). The authority 
 | `format-tests-audit` | Format scripts not named in a batch |
 | `dtf-advisory` | The DTF tiers named in a `dtf-advisory` group |
 | `stress-tests` | `tests/stress/` |
-| `resilience-tests`, `storage` category | `tests/resilience/storage/` |
-| `security-grype-scan-completes` | `tests/security/test-scan-completes.sh` |
 | `cli-smoke` | The released `ak` CLI against the candidate |
 | `scan-completion-gate-scaffolds-pending` | A scan completion scaffold that does not assert on the candidate |
 
@@ -89,7 +87,7 @@ grep -B1 -E '^ +scripts: "' .github/workflows/release-gate.yml
 
 ### Resilience Tests
 
-These tests verify that Artifact Keeper handles infrastructure failures gracefully: no data loss, no corruption, clean error messages, and recovery within 30 seconds. The `storage` category does not block. Count the scripts with `find tests/resilience -name 'test-*.sh' | wc -l`.
+These tests verify that Artifact Keeper handles infrastructure failures gracefully: no data loss, no corruption, clean error messages, and recovery within 30 seconds. Every category blocks. Count the scripts with `find tests/resilience -name 'test-*.sh' | wc -l`.
 
 ```
 resilience/
@@ -110,7 +108,7 @@ Advisory: a failure does not block a release.
 
 ### Security Tests
 
-Blocking, except `test-scan-completes.sh`. The suite includes Trivy scanning and quality gate enforcement among its checks. Count the scripts with `find tests/security -name 'test-*.sh' | wc -l`.
+Blocking. The suite includes Trivy scanning and quality gate enforcement among its checks. Count the scripts with `find tests/security -name 'test-*.sh' | wc -l`.
 
 ### Mesh Tests
 

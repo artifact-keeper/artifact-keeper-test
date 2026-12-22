@@ -60,9 +60,9 @@ The facts below come from `.github/workflows/release-gate.yml`. A blocking job f
 
 | You add | When it runs | Blocks |
 |---|---|---|
-| `test-*.sh` under `tests/admin`, `auth`, `compatibility`, `lifecycle`, `platform`, `promotion`, `pullthrough`, `rbac`, `repos`, `search`, `security` or `webhooks` | As soon as it is merged: `scripts/run-suite.sh` discovers it | Yes. `security/test-scan-completes.sh` is the exception (advisory) |
+| `test-*.sh` under `tests/admin`, `auth`, `compatibility`, `lifecycle`, `platform`, `promotion`, `pullthrough`, `rbac`, `repos`, `search`, `security` or `webhooks` | As soon as it is merged: `scripts/run-suite.sh` discovers it | Yes |
 | `test-*.sh` under `tests/stress` | As soon as it is merged | No |
-| `test-*.sh` directly inside `tests/resilience/crash`, `restart`, `network`, `storage` or `data` | As soon as it is merged | Yes, except `storage` |
+| `test-*.sh` directly inside `tests/resilience/crash`, `restart`, `network`, `storage` or `data` | As soon as it is merged | Yes |
 | `tests/formats/test-*.sh` named in a `format-tests` batch | In `format-tests` | Yes |
 | `tests/formats/test-*.sh` not named in a batch | In `format-tests-audit`, unless listed in `tests/formats/audit-excluded.txt` | No |
 | A script in `tests/release-gate` | Only when a job step names it | As that job does |
