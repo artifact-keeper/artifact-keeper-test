@@ -5,6 +5,9 @@
 # A read-only token should be able to list repositories but not create
 # them or upload artifacts.
 #
+# Repository-restricted tokens are covered by the blocking DTF tier
+# deploy-test/harness/tiers/token-repo-restriction, not here.
+#
 # Requires: curl, jq
 source "$(dirname "$0")/../lib/common.sh"
 
@@ -13,7 +16,6 @@ auth_admin
 setup_workdir
 
 TEST_REPO_A="e2e-scope-a-${RUN_ID}"
-TEST_REPO_B="e2e-scope-b-${RUN_ID}"
 READ_TOKEN_NAME="e2e-readonly-${RUN_ID}"
 WRITE_TOKEN_NAME="e2e-readwrite-${RUN_ID}"
 
@@ -26,13 +28,6 @@ if create_local_repo "$TEST_REPO_A" "generic"; then
   pass
 else
   fail "could not create test repo A"
-fi
-
-begin_test "Create test repo B"
-if create_local_repo "$TEST_REPO_B" "generic"; then
-  pass
-else
-  fail "could not create test repo B"
 fi
 
 # Upload a test artifact to repo A (as admin) for later read tests
@@ -196,67 +191,6 @@ else
 fi
 
 # -------------------------------------------------------------------------
-# Repo-scoped token enforcement (if supported)
-#
-# Creates a token scoped to repo A, then verifies it cannot access repo B.
-# If the API does not support repository_scopes, these tests are skipped.
-# -------------------------------------------------------------------------
-
-begin_test "Create repo-scoped API token (repo A only)"
-SCOPED_TOKEN=""
-SCOPED_TOKEN_ID=""
-# The create-token API does not support repository_scopes in the request body.
-# Repo scoping is configured via the api_token_repositories join table, which
-# has no public REST endpoint yet. Skip until the API supports inline scoping.
-skip "API does not support repository_scopes field on token creation"
-
-begin_test "Repo-scoped token can access repo A"
-if [ -n "${SCOPED_TOKEN:-}" ] && [ "$SCOPED_TOKEN" != "null" ]; then
-  status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
-    -H "Authorization: Bearer ${SCOPED_TOKEN}" \
-    "${BASE_URL}/api/v1/repositories/${TEST_REPO_A}" 2>/dev/null) || true
-  if [ "$status" -ge 200 ] 2>/dev/null && [ "$status" -lt 300 ] 2>/dev/null; then
-    pass
-  else
-    fail "expected 2xx for scoped token accessing repo A, got ${status}"
-  fi
-else
-  skip "no repo-scoped token"
-fi
-
-begin_test "Repo-scoped token cannot access repo B"
-if [ -n "${SCOPED_TOKEN:-}" ] && [ "$SCOPED_TOKEN" != "null" ]; then
-  status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
-    -H "Authorization: Bearer ${SCOPED_TOKEN}" \
-    "${BASE_URL}/api/v1/repositories/${TEST_REPO_B}" 2>/dev/null) || true
-  if [ "$status" = "403" ]; then
-    pass
-  else
-    fail "expected 403 for scoped token accessing repo B, got ${status}"
-  fi
-else
-  skip "no repo-scoped token"
-fi
-
-begin_test "Repo-scoped token cannot upload to repo B"
-if [ -n "${SCOPED_TOKEN:-}" ] && [ "$SCOPED_TOKEN" != "null" ]; then
-  echo "scoped-blocked-${RUN_ID}" > "${WORK_DIR}/scoped-blocked.bin"
-  status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
-    -X PUT \
-    -H "Authorization: Bearer ${SCOPED_TOKEN}" \
-    -H "Content-Type: application/octet-stream" \
-    --data-binary "@${WORK_DIR}/scoped-blocked.bin" \
-    "${BASE_URL}/api/v1/repositories/${TEST_REPO_B}/artifacts/scoped-blocked.bin" 2>/dev/null) || true
-  if [ "$status" = "403" ]; then
-    pass
-  else
-    fail "expected 403 for scoped token uploading to repo B, got ${status}"
-  fi
-else
-  skip "no repo-scoped token"
-fi
-
-# -------------------------------------------------------------------------
 # Cleanup
 # -------------------------------------------------------------------------
 
@@ -269,12 +203,8 @@ fi
 if [ -n "${WRITE_TOKEN_ID:-}" ] && [ "$WRITE_TOKEN_ID" != "null" ]; then
   api_delete "/api/v1/auth/tokens/${WRITE_TOKEN_ID}" > /dev/null 2>&1 || true
 fi
-if [ -n "${SCOPED_TOKEN_ID:-}" ] && [ "$SCOPED_TOKEN_ID" != "null" ]; then
-  api_delete "/api/v1/auth/tokens/${SCOPED_TOKEN_ID}" > /dev/null 2>&1 || true
-fi
 
 # Delete repos
 api_delete "/api/v1/repositories/${TEST_REPO_A}" > /dev/null 2>&1 || true
-api_delete "/api/v1/repositories/${TEST_REPO_B}" > /dev/null 2>&1 || true
 
 end_suite

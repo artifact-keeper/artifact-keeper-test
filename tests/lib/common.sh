@@ -418,7 +418,9 @@ _feature_min_version() {
     # min-version here; if any of these slip past 1.1.9 to 1.2.0, raise it.
     # Tracked: artifact-keeper#929, #930, #931 (milestone v1.1.9).
     "refresh_token_rotation")         echo "1.1.9" ;;
-    "download_ticket_consumer")       echo "1.1.9" ;;
+    # Before 1.11.0 every redeemed ticket was treated as anonymous; see
+    # GHSA-2mfv in deploy-test/harness/tiers/token-repo-restriction/manifest.
+    "download_ticket_consumer")       echo "1.11.0" ;;
     "user_deactivation_token_flush")  echo "1.1.9" ;;
     # Conan error-path correctness work. v1.1.x conan handler lacks repo
     # existence checks before format dispatch (uploads to non-existent repos
