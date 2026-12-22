@@ -88,6 +88,13 @@ The exception is `format-tests-registration-check`, which blocks and never switc
 
 Only the working tree switches. The workflow file, including its format batches and tier groups, stays the one that was called. A script or tier it names that the release branch lacks is reported as NOT ON THIS LINE and skipped. A test that a maintenance release needs must be on that release branch.
 
+The version is read from `Cargo.toml` at the candidate's commit in `artifact-keeper`. While that repo's `main` carries the version of a line that has a `release/X.Y.x` branch here, candidates and nightlies cut from its `main` run that branch's tests too. A test change merged only to `main` here then reaches none of those runs, apart from `format-tests-registration-check` and the scripts a job takes from its first checkout (listed in the next section), and has to be cherry-picked to that branch to take effect. To check, compare the version with the branches:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/Cargo.toml | grep -m1 '^version = '
+git ls-remote --heads https://github.com/artifact-keeper/artifact-keeper-test 'release/*'
+```
+
 ### When a change takes effect
 
 The `uses:` line on the `main` branch of the `artifact-keeper` repo decides which commit of `release-gate.yml` runs, for every release line. `release-candidate.yml` is started by hand and refuses any ref but `main`, so a candidate for a maintenance line runs `main`'s copy too. The scheduled `nightly-release-gate.yml` also runs from `main` and calls the gate at the same commit for each line it tests.
