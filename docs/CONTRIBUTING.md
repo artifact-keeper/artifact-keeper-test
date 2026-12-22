@@ -80,6 +80,10 @@ grep -n 'test-npm.sh' .github/workflows/release-gate.yml   # a format script
 grep -nE '^ +tiers:.* smoke( |$)' .github/workflows/release-gate.yml   # a tier
 ```
 
+### Waivers have an expiry date
+
+A waiver that keeps a gate job or tier advisory carries a comment with `owner:`, `expires: YYYY-MM-DD` and an exit condition. `scripts/check-waiver-expiry.sh` reads every `expires:` value in `.github/workflows/*.yml` and `tests/lib/common.sh`, and fails from the day after the date, or at once if the value is not a date; a waiver without an `expires:` line is not seen. The Waiver Expiry workflow runs it on every pull request, weekly and on demand. To clear a failure, meet the exit condition (make the job or tier blocking, or remove it) and delete the entry, or set a later date in a reviewed PR with a reason that is true on that day.
+
 ### Which test tree a gate run uses
 
 Each job that runs tests checks out this repository and then runs `scripts/switch-tests-ref.sh`, which reads the candidate's version. If a `release/X.Y.x` branch matching that version exists here, the job runs the tests from that branch. Otherwise it runs them from `main`. A `tests_sha` input pins the tree to one commit on the chosen branch.

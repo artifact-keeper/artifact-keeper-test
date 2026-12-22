@@ -3008,8 +3008,9 @@ jobs:
       # It cost a release. On v1.7.2-rc.1 the `restart` leg scaled the backend
       # to zero at 14:47:47.6495Z; the `crash` leg's artifact list failed at
       # 14:47:47.7636Z -- 114 ms into a 10.1 s outage it did not cause. `crash`
-      # is on the blocking predicate and `restart` carries a waiver, so the
-      # bystander failed the gate while the cause reported success.
+      # blocked and `restart` carried a waiver at the time, so the bystander
+      # failed the gate while the cause reported success. Every leg blocks now,
+      # and an overlap would still fail a leg for an outage it did not cause.
       #
       # The offset is pure runner jitter (measured +23.0s / -9.6s / +0.1s across
       # three runs of the same candidate), so this recurs roughly 1 run in 3-5
@@ -4512,30 +4513,42 @@ jobs:
   #              re-justify the waiver in a PR.
   #   lifecycle-1.13.0-lc3-pending (lifecycle-oci-held-child,
   #     gradle-delete-stored-metadata):
-  #     reason:  advisory until the backend PR merges (artifact-keeper#6588,
-  #              #6333).
+  #     reason:  the backend fixes (artifact-keeper#6588, #6333) shipped in
+  #              1.13.0, and both tiers passed on the 1.13.1, 1.13.2 and
+  #              1.13.3 candidates. They are advisory only until they are
+  #              moved. Their legs on 1.11.x and 1.12.x candidates are green
+  #              because those lines do not have the tiers.
   #     owner:   release-engineering
-  #     expires: 2027-03-15. Exit: once the backend PR merges, move both tiers
-  #              to dtf-gate's fixes-1.13.0-robustness.
+  #     expires: 2027-02-01. Exit: move both tiers to dtf-gate's
+  #              fixes-1.13.0-robustness if they are still green on
+  #              consecutive candidates on every line that has them, or
+  #              re-justify in a PR.
   #   tls-pqc-1.13.0 (tls-pqc-provider):
   #     reason:  advisory by design: it records the native-tls groups, which
   #              follow the linked OpenSSL rather than the backend's settings.
   #     owner:   release-engineering
-  #     expires: 2027-03-15. Exit: promote into dtf-gate after two consecutive
-  #              green candidates on every active line, or re-justify in a PR.
+  #     expires: 2027-03-15. Exit: re-justify in a PR by that date, or remove
+  #              the tier.
   #   conda-scale-1.13.0 (conda-client-acceptance, conda-package-http):
-  #     reason:  the Range cases of conda-package-http are red on main until
-  #              the backend fix merges (artifact-keeper#4183).
+  #     reason:  the backend fix for the Range cases (artifact-keeper#4183)
+  #              shipped in 1.13.0 and those cases pass. The keep-alive case
+  #              of conda-package-http does not hold green: gate runs of the
+  #              same candidate (1.13.1, 1.13.3) both passed and failed it,
+  #              with 51 backend connections where it allows 50.
   #     owner:   release-engineering
-  #     expires: 2027-03-15. Exit: promote into dtf-gate after two consecutive
-  #              green candidates on every active line, or re-justify in a PR.
+  #     expires: 2027-02-01. Exit: promote into dtf-gate after both tiers are
+  #              green on two consecutive candidates on every line that has
+  #              them, or re-justify in a PR.
   #   conda-fleet-1.13.0 (conda-fleet-3k):
-  #     reason:  the #4189 perf gate; advisory until artifact-keeper#6607
-  #              makes the fleet succeed.
+  #     reason:  the #4189 perf gate. The tier failed in the gate runs of the
+  #              1.13.1, 1.13.2 and 1.13.3 candidates, with at most 3 of the
+  #              24 installers finishing. artifact-keeper#6607 is the open
+  #              issue for the fleet failing. A green leg on a 1.11.x or
+  #              1.12.x candidate says nothing: those lines do not have it.
   #     owner:   release-engineering
-  #     expires: 2027-03-15. Exit: promote into dtf-gate once
-  #              artifact-keeper#6607 makes the fleet succeed and three gate
-  #              runs are green.
+  #     expires: 2027-03-15. Exit: promote into dtf-gate once the tier has
+  #              passed in three gate runs on a line that has it, or
+  #              re-justify in a PR.
   #
   # INFRA vs product FAIL (artifact-keeper-test#378). Job-level
   # continue-on-error cannot see exit codes, so on its own it showed a
@@ -4632,8 +4645,9 @@ jobs:
           # (lifecycle-oci-held-child); a sweep and a REST delete in a Gradle
           # repository drop the stored maven-metadata.xml
           # (gradle-delete-stored-metadata). Filesystem only, under a minute
-          # together. Advisory until the backend PR merges, then they move to
-          # dtf-gate's fixes-1.13.0-robustness.
+          # together. The backend fixes shipped in 1.13.0; the tiers are
+          # advisory until they move to dtf-gate's fixes-1.13.0-robustness
+          # (waiver above).
           - group: lifecycle-1.13.0-lc3-pending
             tiers: lifecycle-oci-held-child gradle-delete-stored-metadata
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
@@ -4647,8 +4661,9 @@ jobs:
             tiers: tls-pqc-provider
           # 1.13.0 conda at large-environment scale (artifact-keeper#4172).
           # conda-package-http (#4183): keep-alive and HTTP/2 through Caddy,
-          # Content-Length, and Range/Accept-Ranges on the package route (the
-          # Range cases are red on main until the backend fix merges).
+          # Content-Length, and Range/Accept-Ranges on the package route. The
+          # Range fix shipped in 1.13.0; the keep-alive case still fails in
+          # some gate runs (waiver above).
           # conda-client-acceptance (#4187): pixi and classic conda install a
           # 50-name subset of the generated channel. Local containers and the
           # pinned client images only; a few minutes.
@@ -4661,8 +4676,9 @@ jobs:
           # capped at the 2 CPU / 2 GiB reference pod, one upload and one
           # withdrawal under load), with the #4172 release-gate table on the
           # job summary (scripts/conda-scale-report.sh). It runs on this, the
-          # release path, on every candidate; ADVISORY until artifact-keeper#6607
-          # makes the fleet succeed and three gate runs are green, then dtf-gate.
+          # release path, on every candidate; ADVISORY until it has passed in
+          # three gate runs on a line that has it (artifact-keeper#6607), then
+          # dtf-gate.
           - group: conda-fleet-1.13.0
             tiers: conda-fleet-3k
     env:
@@ -4980,7 +4996,7 @@ jobs:
         run: |
           echo "::error::Release gate FAILED - one or more required test suites did not pass"
           echo "Review the workflow summary above for details"
-          echo "Note: stress-tests, format-tests-audit, and cli-smoke are non-blocking (named waivers or rationale on those jobs); their outcomes are shown in the summary but do not gate the release"
+          echo "Note: cli-smoke, format-tests-audit, stress-tests and dtf-advisory are non-blocking (named waivers or rationale on those jobs); their outcomes are shown in the summary but do not gate the release"
           exit 1
 
       # The subset verdict (scripts/gate-subset-verdict.sh): every selected
