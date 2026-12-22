@@ -3,8 +3,8 @@
 #
 # Verifies that the OCI /v2/ token endpoint behaves correctly: returns
 # proper Www-Authenticate headers, accepts Basic auth for normal users,
-# and rejects password-only auth when TOTP is enabled (if TOTP setup
-# is available in the test environment).
+# and, once TOTP is enabled on the account, rejects password-only auth while
+# still accepting an API token.
 
 source "$(dirname "$0")/../lib/common.sh"
 
@@ -100,52 +100,86 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Attempt to enable TOTP via API, then verify password-only auth is blocked
+# Enable TOTP, then verify password-only auth is blocked and an API token works
 # ---------------------------------------------------------------------------
 
-begin_test "TOTP setup available via API"
-TOTP_AVAILABLE=false
+# HTTP status of GET /v2/token with Basic auth, the test user's name and SECRET.
+oci_token_status() {
+  curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
+    -u "${TEST_USER}:$1" \
+    "${BASE_URL}/v2/token?service=artifact-keeper" 2>/dev/null || true
+}
 
-# Login as the test user first
+begin_test "TOTP setup returns a secret"
+TOTP_SECRET=""
 user_resp=$(curl -sf $CURL_TIMEOUT -X POST "${BASE_URL}/api/v1/auth/login" \
   -H "Content-Type: application/json" \
   -d "{\"username\":\"${TEST_USER}\",\"password\":\"${TEST_PASS}\"}" 2>/dev/null) || true
 USER_TOKEN=$(echo "$user_resp" | jq -r '.token // .access_token // empty' 2>/dev/null) || true
 
 if [ -z "$USER_TOKEN" ]; then
-  skip "could not login as test user"
+  fail "could not login as test user"
 else
-  # Check if TOTP setup endpoint exists
-  totp_status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
+  setup_status=$(curl -s -o "${WORK_DIR}/totp-setup.json" -w '%{http_code}' $CURL_TIMEOUT \
     -X POST \
     -H "Authorization: Bearer ${USER_TOKEN}" \
     "${BASE_URL}/api/v1/auth/totp/setup" 2>/dev/null) || true
-
-  if [ "$totp_status" = "404" ]; then
-    skip "TOTP setup endpoint not available"
-  elif [ "$totp_status" -ge 200 ] 2>/dev/null && [ "$totp_status" -lt 300 ] 2>/dev/null; then
-    TOTP_AVAILABLE=true
+  TOTP_SECRET=$(jq -r '.secret // empty' "${WORK_DIR}/totp-setup.json" 2>/dev/null) || true
+  if [ -n "$TOTP_SECRET" ]; then
     pass
   else
-    skip "TOTP setup returned HTTP ${totp_status}"
+    fail "TOTP setup returned no secret (HTTP ${setup_status})"
+  fi
+fi
+
+begin_test "Enable TOTP for test user"
+TOTP_ENABLED=false
+if [ -z "$TOTP_SECRET" ]; then
+  fail "no TOTP secret, cannot enable TOTP"
+elif ! code=$(totp_code "$TOTP_SECRET"); then
+  fail "could not compute a TOTP code from the setup secret"
+else
+  enable_status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
+    -X POST \
+    -H "Authorization: Bearer ${USER_TOKEN}" \
+    -H "Content-Type: application/json" \
+    -d "{\"code\":\"${code}\"}" \
+    "${BASE_URL}/api/v1/auth/totp/enable" 2>/dev/null) || true
+  if [ "$enable_status" = "200" ]; then
+    TOTP_ENABLED=true
+    pass
+  else
+    fail "TOTP enable returned HTTP ${enable_status}, expected 200"
   fi
 fi
 
 begin_test "Password-only OCI auth rejected when TOTP is enabled"
-if [ "$TOTP_AVAILABLE" != "true" ]; then
-  skip "TOTP not available in test environment; cannot verify TOTP enforcement on /v2/"
+status=$(oci_token_status "$TEST_PASS")
+if [ "$status" != "401" ]; then
+  fail "password-only auth on /v2/token returned HTTP ${status}, expected 401"
+elif [ "$TOTP_ENABLED" != "true" ]; then
+  # A 401 here has some other cause, for example the user does not exist.
+  fail "/v2/token returned 401 but TOTP was never enabled, so TOTP enforcement was not tested"
 else
-  # If TOTP was set up, Basic auth with just password should fail on /v2/token
-  status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
-    -H "Authorization: Basic ${BASIC_AUTH}" \
-    "${BASE_URL}/v2/token?service=artifact-keeper" 2>/dev/null) || true
+  pass
+fi
 
-  if [ "$status" = "401" ] || [ "$status" = "403" ]; then
-    pass
-  elif [ "$status" = "200" ]; then
-    skip "password-only auth accepted on /v2/token (TOTP enforcement may need cache propagation time)"
+begin_test "API token OCI auth accepted when TOTP is enabled"
+API_TOKEN=""
+if [ -n "$USER_ID" ] && resp=$(api_post "/api/v1/users/${USER_ID}/tokens" \
+    "{\"name\":\"e2e-oci-totp-tok-${RUN_ID}\",\"scopes\":[\"read:artifacts\"]}" 2>/dev/null); then
+  API_TOKEN=$(echo "$resp" | jq -r '.token // empty') || true
+fi
+if [ -z "$API_TOKEN" ]; then
+  fail "could not create an API token for the test user"
+else
+  status=$(oci_token_status "$API_TOKEN")
+  if [ "$status" != "200" ]; then
+    fail "API token auth on /v2/token returned HTTP ${status}, expected 200"
+  elif [ "$TOTP_ENABLED" != "true" ]; then
+    fail "/v2/token accepted the API token but TOTP was never enabled"
   else
-    skip "OCI token endpoint returned ${status}"
+    pass
   fi
 fi
 
