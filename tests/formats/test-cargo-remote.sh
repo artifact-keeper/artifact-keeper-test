@@ -3,7 +3,8 @@
 #
 # Covers:
 #   - Remote proxy (bug #743): create remote Cargo repo pointing at crates.io,
-#     verify config.json has absolute dl URL, pull a known crate
+#     verify config.json has an absolute dl URL that points back at the proxy
+#     repository, pull a known crate
 #
 # Requires: curl, jq
 
@@ -82,9 +83,21 @@ fi
 # The config.json returned by the proxied Cargo repo must have a `dl` field
 # that is a full absolute URL, not a relative path. Cargo clients use this
 # URL template to download crates, and a relative value breaks resolution.
+# It must also point at this repository, or the downloads below would not go
+# through the proxy under test.
 # -------------------------------------------------------------------------
 
 CARGO_REPO_URL="${BASE_URL}/cargo/${REPO_KEY}"
+
+# dl_is_proxied URL: URL is absolute and its path is under /cargo/REPO_KEY/.
+# Only the path is compared: the backend may advertise another origin than
+# BASE_URL, or a path prefix in front of /cargo.
+dl_is_proxied() {
+  local path
+  [[ "$1" =~ ^https?://[^/?#]+(/[^?#]*) ]] || return 1
+  path="${BASH_REMATCH[1]}"
+  [[ "$path" == */cargo/"${REPO_KEY}"/* ]]
+}
 
 begin_test "GET config.json from remote Cargo repo (bug #743)"
 if resp=$(curl -sf $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
@@ -96,15 +109,17 @@ else
   fail "config.json endpoint not reachable"
 fi
 
-begin_test "Verify config.json dl URL is absolute (bug #743)"
+begin_test "Verify config.json dl URL is absolute and points at the proxy (bug #743)"
 if [ -n "${resp:-}" ]; then
   dl_url=$(echo "$resp" | jq -r '.dl // empty') || true
   if [ -z "$dl_url" ] || [ "$dl_url" = "null" ]; then
     fail "config.json has no dl field (bug #743)"
-  elif [[ "$dl_url" == http://* ]] || [[ "$dl_url" == https://* ]]; then
-    pass
-  else
+  elif [[ "$dl_url" != http://* ]] && [[ "$dl_url" != https://* ]]; then
     fail "config.json dl is not an absolute URL: '${dl_url}' (bug #743)"
+  elif ! dl_is_proxied "$dl_url"; then
+    fail "config.json dl does not point at the proxy repository: '${dl_url}', expected a path under /cargo/${REPO_KEY}/"
+  else
+    pass
   fi
 else
   fail "no config.json response to check"
@@ -151,20 +166,23 @@ if [ "$UPSTREAM_REACHABLE" != "true" ]; then
   skip "upstream unreachable"
 else
   # Cargo can only use the dl URL that config.json advertises, so there is no
-  # hand-built path to fall back on.
+  # hand-built path to fall back on. A dl URL that leaves the proxy is not
+  # downloaded from: it would test another server and send it the credentials.
   dl_url="${dl_url:-}"
   download_url=""
-  if [[ "$dl_url" == *"{crate}"* ]]; then
+  if ! dl_is_proxied "$dl_url"; then
+    :
+  elif [[ "$dl_url" == *"{crate}"* ]]; then
     # A template with {crate} and {version} placeholders
     download_url=$(echo "$dl_url" | sed "s/{crate}/${TEST_CRATE}/g; s/{version}/${TEST_CRATE_VERSION}/g")
-  elif [ -n "$dl_url" ]; then
+  else
     # Standard Cargo API layout: dl_url/crate_name/version/download
     download_url="${dl_url}/${TEST_CRATE}/${TEST_CRATE_VERSION}/download"
   fi
 
   DL_CRATE="${WORK_DIR}/downloaded.crate"
   if [ -z "$download_url" ]; then
-    fail "config.json advertises no dl URL to download from"
+    fail "config.json advertises no dl URL under /cargo/${REPO_KEY}/ to download from"
   elif dl_status=$(curl -sfL $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
       -o "$DL_CRATE" -w '%{http_code}' "$download_url" 2>/dev/null); then
     if [ -s "$DL_CRATE" ]; then
@@ -199,7 +217,7 @@ else
   # (possibly from cache)
   DL_CRATE2="${WORK_DIR}/downloaded2.crate"
   if [ -z "$download_url" ]; then
-    fail "config.json advertises no dl URL to download from"
+    fail "config.json advertises no dl URL under /cargo/${REPO_KEY}/ to download from"
   elif dl_status=$(curl -sfL $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
       -o "$DL_CRATE2" -w '%{http_code}' "$download_url" 2>/dev/null); then
     if [ -s "$DL_CRATE2" ]; then
