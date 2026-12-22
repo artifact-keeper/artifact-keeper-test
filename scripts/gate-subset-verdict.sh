@@ -20,9 +20,8 @@
 # whenever the selection needs the cluster (gate-selection.sh); in those cases
 # they count as selected. dtf-gate counts as selected when the job or any of
 # its legs is named, and only for the suites that run it, like security-tests.
-# Advisory jobs (cli-smoke, format-tests-audit, security-grype-scan-completes,
-# stress-tests, dtf-advisory) are reported, never judged, exactly
-# as in a full run.
+# Advisory jobs (cli-smoke, format-tests-audit, stress-tests, dtf-advisory) are
+# reported, never judged, exactly as in a full run.
 #
 # The REQUIRED lists below mirror that predicate. selftest-gate-subset-verdict.sh
 # compares them with the predicate in release-gate.yml, so adding a required
