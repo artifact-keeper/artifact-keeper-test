@@ -2,8 +2,8 @@
 # test-token-revocation.sh - Revoked token rejection tests (T2-18)
 #
 # Creates a user, issues an API token, verifies it works, revokes it,
-# and confirms the revoked token is rejected. Retries a few times to
-# account for a potential token cache window (up to 10 seconds).
+# and confirms the revoked token is rejected within
+# TOKEN_REVOCATION_TIMEOUT_S seconds (default 15).
 #
 # Requires: curl, jq
 source "$(dirname "$0")/../lib/common.sh"
@@ -16,6 +16,21 @@ TEST_USER="e2e-revoke-${RUN_ID}"
 TEST_PASS="Revoke_Pass123!"
 TEST_EMAIL="e2e-revoke-${RUN_ID}@test.local"
 TOKEN_NAME="e2e-revtok-${RUN_ID}"
+TOKEN_REVOCATION_TIMEOUT_S="${TOKEN_REVOCATION_TIMEOUT_S:-15}"
+REVOKED_STATUS=""
+# Set once the token has authenticated. A token that never worked would also be
+# refused after the revoke, so the revocation check fails without it.
+TOKEN_WORKED=false
+
+# wait_until predicate: true once the revoked token is refused. Leaves the last
+# HTTP status in REVOKED_STATUS for the failure message, which is why the check
+# calls wait_until + fail: assert_eventually fixes its message before polling.
+revoked_token_rejected() {
+  REVOKED_STATUS=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
+    -H "Authorization: Bearer ${API_TOKEN}" \
+    "${BASE_URL}/api/v1/repositories" 2>/dev/null) || true
+  [ "$REVOKED_STATUS" = "401" ] || [ "$REVOKED_STATUS" = "403" ]
+}
 
 # -------------------------------------------------------------------------
 # Create a test user
@@ -71,6 +86,7 @@ if [ -n "${API_TOKEN:-}" ] && [ "$API_TOKEN" != "null" ]; then
     -H "Authorization: Bearer ${API_TOKEN}" \
     "${BASE_URL}/api/v1/repositories" 2>/dev/null) || true
   if [ "$status" -ge 200 ] 2>/dev/null && [ "$status" -lt 300 ] 2>/dev/null; then
+    TOKEN_WORKED=true
     pass
   else
     fail "API token returned HTTP ${status} before revocation"
@@ -99,32 +115,19 @@ fi
 # -------------------------------------------------------------------------
 # Verify the revoked token is rejected
 #
-# The backend may cache valid tokens for up to 5 minutes. Retry a few
-# times with short sleeps before giving up.
+# Polls up to TOKEN_REVOCATION_TIMEOUT_S; a token still accepted after that
+# is a failure.
 # -------------------------------------------------------------------------
 
 begin_test "Revoked token is rejected"
-if [ -n "${API_TOKEN:-}" ] && [ "$API_TOKEN" != "null" ]; then
-  rejected=false
-  for attempt in 1 2 3 4 5; do
-    status=$(curl -s -o /dev/null -w "%{http_code}" $CURL_TIMEOUT \
-      -H "Authorization: Bearer ${API_TOKEN}" \
-      "${BASE_URL}/api/v1/repositories" 2>/dev/null) || true
-    if [ "$status" = "401" ]; then
-      rejected=true
-      break
-    fi
-    echo "  attempt ${attempt}/5: revoked token still accepted (HTTP ${status}), waiting 2s..."
-    sleep 2  # sleep-ok: poll interval
-  done
-
-  if [ "$rejected" = "true" ]; then
+if [ "$TOKEN_WORKED" = "true" ]; then
+  if wait_until "revoked token to be rejected" "$TOKEN_REVOCATION_TIMEOUT_S" revoked_token_rejected; then
     pass
   else
-    skip "revoked token still accepted after 10s (HTTP ${status}); backend uses 5-min API token cache"
+    fail "revoked token not rejected within ${TOKEN_REVOCATION_TIMEOUT_S}s (last HTTP status ${REVOKED_STATUS}, expected 401 or 403)"
   fi
 else
-  skip "no API token to test"
+  fail "token never authenticated before the revoke, so revocation was not tested"
 fi
 
 # -------------------------------------------------------------------------
