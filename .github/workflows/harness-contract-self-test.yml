@@ -53,6 +53,10 @@ on:
       - 'scripts/run-suite.sh'
       - 'scripts/validate-gate-inputs.sh'
       - 'scripts/selftest-validate-gate-inputs.sh'
+      - 'scripts/check-gate-registration.sh'
+      - 'scripts/selftest-check-gate-registration.sh'
+      # A new tier directory has to run the registration check.
+      - 'deploy-test/harness/tiers/**'
       - 'scripts/switch-tests-ref.sh'
       - 'scripts/selftest-switch-tests-ref.sh'
       - 'scripts/gate-selection.sh'
@@ -83,6 +87,10 @@ on:
       - 'scripts/run-suite.sh'
       - 'scripts/validate-gate-inputs.sh'
       - 'scripts/selftest-validate-gate-inputs.sh'
+      - 'scripts/check-gate-registration.sh'
+      - 'scripts/selftest-check-gate-registration.sh'
+      # A new tier directory has to run the registration check.
+      - 'deploy-test/harness/tiers/**'
       - 'scripts/switch-tests-ref.sh'
       - 'scripts/selftest-switch-tests-ref.sh'
       - 'scripts/gate-selection.sh'
@@ -146,6 +154,15 @@ jobs:
       # the values callers pass are accepted, everything else is refused.
       - name: Run gate-input validator self-test
         run: bash scripts/selftest-validate-gate-inputs.sh
+
+      # Every DTF tier and test script is run by a release-gate job, or is in
+      # scripts/ci/gate-unwired-allowlist.txt with a reason
+      # (artifact-keeper-test#1084).
+      - name: Run gate registration self-test
+        run: bash scripts/selftest-check-gate-registration.sh
+
+      - name: Check that every tier and test script is wired to a gate job
+        run: bash scripts/check-gate-registration.sh
 
       # The tests-tree pin (GATE_TESTS_SHA, artifact-keeper-test#830): a pin
       # lands on exactly the commit asked for, or fails the job.
