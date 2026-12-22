@@ -1,0 +1,4 @@
+# A Maven PUT can outlast the request timeout while still making progress.
+PROFILES="storage.filesystem limits.upload-1mib limits.maven-upload-timeout"
+ORACLE="oracle.sh"
+COVERS="7438"
