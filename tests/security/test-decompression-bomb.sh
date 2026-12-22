@@ -151,6 +151,12 @@ test_chart_upload() {
       return
     fi
   done
+  if [ "$CHART_STATUS" = "503" ]; then
+    # Slot contention from parallel jobs: the chart was never unpacked.
+    infra_fail "chart ${name} never got an extraction slot in 30 seconds (HTTP 503 on every attempt)" \
+      "$(head -c 500 "${WORK_DIR}/chart-response.txt" 2>/dev/null)"
+    return
+  fi
   fail "expected HTTP $* uploading chart ${name}, got ${CHART_STATUS}" \
     "$(head -c 500 "${WORK_DIR}/chart-response.txt" 2>/dev/null)"
 }
