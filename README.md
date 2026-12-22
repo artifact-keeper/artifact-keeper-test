@@ -54,7 +54,8 @@ This describes a full run (`test_suite: all`, `only_jobs` empty). The authority 
 | `version-set-integrity`, `clean-install-smoke`, `chart-upgrade-smoke`, `deploy` | Image set, fresh install, chart upgrade, test deployment |
 | `clean-install-smoke-with-deps` | Only when the `run_smoke_with_deps` input is true (default false) |
 | `real-flow-smoke`, `scan-completion-gate`, `sbom-correctness-gate`, `pinned-cve-gate`, `pinned-cve-image-gate` | Scripts in `tests/release-gate/` |
-| `format-tests`, `format-tests-registration-check` | The format scripts named in a batch |
+| `format-tests` | The format scripts named in a batch |
+| `format-tests-registration-check` | `scripts/check-formats-registration.sh`, a static check of the batch and audit-exclusion lists. It runs no tests |
 | `security-tests` | `tests/security/`, except `test-scan-completes.sh` |
 | `compatibility-tests`, `repo-tests`, `promotion-tests`, `rbac-tests`, `lifecycle-tests`, `webhook-tests`, `search-tests`, `platform-tests`, `auth-tests`, `admin-tests`, `pullthrough-tests` | The matching `tests/` directory |
 | `resilience-tests` | The `crash`, `restart`, `network` and `data` categories |
@@ -115,7 +116,7 @@ Blocking, except `test-scan-completes.sh`. The suite includes Trivy scanning and
 
 `mesh-tests.yml` deploys 4 separate instances (main + 3 peers), each with its own backend, database, and search engine, and runs `tests/mesh/` to validate the mesh replication protocol.
 
-Not part of the release gate: the gate's `mesh-tests` job was removed (artifact-keeper/artifact-keeper#6135) because it never exercised real replication. `mesh-tests.yml` is a reusable workflow that nothing calls. The nightly mesh lane (`nightly-mesh.yml`, artifact-keeper/artifact-keeper#6120) has no schedule and no caller either. No mesh test runs automatically.
+Not part of the release gate: the gate's `mesh-tests` job was removed (artifact-keeper/artifact-keeper#6135) because it never exercised real replication. `mesh-tests.yml` is a reusable workflow that nothing calls. The nightly mesh lane (`nightly-mesh.yml`, artifact-keeper/artifact-keeper#6120) has no schedule and no caller either. No release run or schedule executes `tests/mesh/` or the five `mesh-*` DTF tiers. Peer replication is still exercised by `dtf-gate` tiers that run a second instance, such as `push-sync-native-formats`, `push-sync-partition-retry` and `promotion-peer-delivery`, and those block a release.
 
 ```
 ┌──────────┐     sync      ┌──────────┐
@@ -293,7 +294,7 @@ artifact-keeper-test/
 │   ├── proto/                     Protobuf definitions
 │   ├── pullthrough/               Pull-through proxying
 │   ├── rbac/                      Role-based access control
-│   ├── release-gate/              Smoke and gate scripts, one job each
+│   ├── release-gate/              Smoke and gate scripts
 │   ├── repos/                     Repository management
 │   ├── resilience/                crash, restart, network, storage, data
 │   ├── scenarios/                 Multi-role scenarios (no gate job)

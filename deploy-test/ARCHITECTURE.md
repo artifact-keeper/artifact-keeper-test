@@ -39,7 +39,8 @@ artifact-keeper-redteam/
                        Nexus harness (compose.nexus.yml), results/patches/
   target-backend/      a CHECKOUT of artifact-keeper (proof/ S3 oracle born here)
   test/                a CHECKOUT of artifact-keeper-test (the corpus, AK_TEST_ROOT)
-  dtf-repo/            a CHECKOUT of artifact-keeper-test for DTF work
+  dtf-repo/            a CHECKOUT of artifact-keeper-test on branch
+                       feat/deployment-test-framework  <-- AUTHORITATIVE DTF tree
   deploy-test/         a plain-dir runnable MIRROR of dtf-repo/deploy-test/
 ```
 

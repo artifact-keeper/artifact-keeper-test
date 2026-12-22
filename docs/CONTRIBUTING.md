@@ -82,7 +82,9 @@ grep -nE '^ +tiers:.* smoke( |$)' .github/workflows/release-gate.yml   # a tier
 
 ### Which test tree a gate run uses
 
-Each job checks out this repository and then runs `scripts/switch-tests-ref.sh`, which reads the candidate's version. If a `release/X.Y.x` branch matching that version exists here, the job runs the tests from that branch. Otherwise it runs them from `main`. A `tests_sha` input pins the tree to one commit on the chosen branch.
+Each job that runs tests checks out this repository and then runs `scripts/switch-tests-ref.sh`, which reads the candidate's version. If a `release/X.Y.x` branch matching that version exists here, the job runs the tests from that branch. Otherwise it runs them from `main`. A `tests_sha` input pins the tree to one commit on the chosen branch.
+
+The exception is `format-tests-registration-check`, which blocks and never switches: it reads `main`, even for a maintenance candidate or a run with `tests_sha`.
 
 Only the working tree switches. The workflow file, including its format batches and tier groups, stays the one that was called. A script or tier it names that the release branch lacks is reported as NOT ON THIS LINE and skipped. A test that a maintenance release needs must be on that release branch.
 
@@ -93,3 +95,4 @@ The `artifact-keeper` repo pins `release-gate.yml` by commit SHA. The jobs check
 - An edit to an existing test script or DTF tier takes effect on the next run that checks out the branch holding it (a run with `tests_sha` stays on that commit).
 - An edit to `release-gate.yml` takes effect only after the pin in `artifact-keeper` is bumped. This includes naming a format script in a batch and naming a tier in a group.
 - A format script newly named in a batch on `main` is dropped from the audit lane at once, because that lane reads the batch list from the checked-out tree. Until the pin is bumped, the script runs in neither job.
+- `format-tests-registration-check` also reads `release-gate.yml` from `main`, and it blocks. A batch entry on `main` that names a missing script, or one that is also in `tests/formats/audit-excluded.txt`, fails the next gate run before any pin bump.
