@@ -186,9 +186,15 @@ go 1.21
 require example.com/testmod ${MODULE_VERSION}
 EOF
 
+# Isolate go from the caller. GOENV=off ignores values saved with "go env -w".
 # GOPRIVATE must stay unset: it doubles as the default for GONOPROXY, so "*"
-# makes go bypass the proxy under test. No ",direct" either: a module the proxy
-# cannot serve is a failure, not a reason to look elsewhere.
+# makes go bypass the proxy under test. GOMODCACHE must be ours, because a
+# cached testmod would satisfy the download without the backend and the clean
+# below would erase the caller's cache.
+export GOENV=off
+unset GOPRIVATE GONOPROXY
+# No ",direct": a module the proxy cannot serve is a failure, not a reason to
+# look elsewhere.
 export GOPROXY="${BASE_URL}/go/${REPO_KEY}"
 export GONOSUMDB="*"
 export GOFLAGS="-mod=mod"
@@ -196,6 +202,7 @@ case "$BASE_URL" in
   http://*) export GOINSECURE="*" ;;
 esac
 export GOPATH="${WORK_DIR}/gopath"
+export GOMODCACHE="${GOPATH}/pkg/mod"
 mkdir -p "${GOPATH}"
 
 if go mod download "example.com/testmod@${MODULE_VERSION}" >"${WORK_DIR}/go-download.log" 2>&1; then

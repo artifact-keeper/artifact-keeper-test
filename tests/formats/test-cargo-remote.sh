@@ -150,44 +150,30 @@ begin_test "Download crate through remote proxy using dl URL"
 if [ "$UPSTREAM_REACHABLE" != "true" ]; then
   skip "upstream unreachable"
 else
-  # Use the dl URL from config.json if available, otherwise construct it
+  # Cargo can only use the dl URL that config.json advertises, so there is no
+  # hand-built path to fall back on.
   dl_url="${dl_url:-}"
   download_url=""
-  if [ -n "$dl_url" ] && [ "$dl_url" != "null" ]; then
-    # The dl URL may be a template with {crate} and {version} placeholders,
-    # or it may be a base URL that needs /crate/version/download appended
-    if [[ "$dl_url" == *"{crate}"* ]]; then
-      download_url=$(echo "$dl_url" | sed "s/{crate}/${TEST_CRATE}/g; s/{version}/${TEST_CRATE_VERSION}/g")
-    else
-      # Standard Cargo API layout: dl_url/crate_name/version/download
-      download_url="${dl_url}/${TEST_CRATE}/${TEST_CRATE_VERSION}/download"
-    fi
-  else
-    # Fallback: use the standard Cargo API download path
-    download_url="${BASE_URL}/cargo/${REPO_KEY}/api/v1/crates/${TEST_CRATE}/${TEST_CRATE_VERSION}/download"
+  if [[ "$dl_url" == *"{crate}"* ]]; then
+    # A template with {crate} and {version} placeholders
+    download_url=$(echo "$dl_url" | sed "s/{crate}/${TEST_CRATE}/g; s/{version}/${TEST_CRATE_VERSION}/g")
+  elif [ -n "$dl_url" ]; then
+    # Standard Cargo API layout: dl_url/crate_name/version/download
+    download_url="${dl_url}/${TEST_CRATE}/${TEST_CRATE_VERSION}/download"
   fi
 
   DL_CRATE="${WORK_DIR}/downloaded.crate"
-  if curl -sf $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
-      -o "$DL_CRATE" -L "$download_url" 2>/dev/null; then
+  if [ -z "$download_url" ]; then
+    fail "config.json advertises no dl URL to download from"
+  elif dl_status=$(curl -sfL $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
+      -o "$DL_CRATE" -w '%{http_code}' "$download_url" 2>/dev/null); then
     if [ -s "$DL_CRATE" ]; then
       pass
     else
-      fail "downloaded crate is empty"
+      fail "downloaded crate is empty: GET ${download_url}"
     fi
   else
-    # Try the standard API path as fallback
-    fallback_url="${BASE_URL}/cargo/${REPO_KEY}/api/v1/crates/${TEST_CRATE}/${TEST_CRATE_VERSION}/download"
-    if curl -sf $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
-        -o "$DL_CRATE" -L "$fallback_url" 2>/dev/null; then
-      if [ -s "$DL_CRATE" ]; then
-        pass
-      else
-        fail "downloaded crate is empty (fallback)"
-      fi
-    else
-      fail_unless_upstream_down "crate download returned error: GET ${download_url} and GET ${fallback_url}"
-    fi
+    fail_unless_upstream_down "crate download returned ${dl_status}, expected 200: GET ${download_url} (dl URL from config.json)"
   fi
 fi
 
@@ -209,18 +195,20 @@ begin_test "Pull a second crate version to verify caching"
 if [ "$UPSTREAM_REACHABLE" != "true" ]; then
   skip "upstream unreachable"
 else
-  # Pull the same crate again; should succeed (possibly from cache)
+  # Pull the same crate again from the same advertised URL; should succeed
+  # (possibly from cache)
   DL_CRATE2="${WORK_DIR}/downloaded2.crate"
-  fallback_url="${BASE_URL}/cargo/${REPO_KEY}/api/v1/crates/${TEST_CRATE}/${TEST_CRATE_VERSION}/download"
-  if curl -sf $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
-      -o "$DL_CRATE2" -L "$fallback_url" 2>/dev/null; then
+  if [ -z "$download_url" ]; then
+    fail "config.json advertises no dl URL to download from"
+  elif dl_status=$(curl -sfL $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
+      -o "$DL_CRATE2" -w '%{http_code}' "$download_url" 2>/dev/null); then
     if [ -s "$DL_CRATE2" ]; then
       pass
     else
-      fail "cached crate download is empty"
+      fail "cached crate download is empty: GET ${download_url}"
     fi
   else
-    fail_unless_upstream_down "second crate download returned error: GET ${fallback_url}"
+    fail_unless_upstream_down "second crate download returned ${dl_status}, expected 200: GET ${download_url} (dl URL from config.json)"
   fi
 fi
 
