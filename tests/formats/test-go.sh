@@ -186,18 +186,25 @@ go 1.21
 require example.com/testmod ${MODULE_VERSION}
 EOF
 
-export GOPROXY="${BASE_URL}/go/${REPO_KEY},direct"
+# GOPRIVATE must stay unset: it doubles as the default for GONOPROXY, so "*"
+# makes go bypass the proxy under test. No ",direct" either: a module the proxy
+# cannot serve is a failure, not a reason to look elsewhere.
+export GOPROXY="${BASE_URL}/go/${REPO_KEY}"
 export GONOSUMDB="*"
-export GONOSUMCHECK="*"
-export GOPRIVATE="*"
+export GOFLAGS="-mod=mod"
+case "$BASE_URL" in
+  http://*) export GOINSECURE="*" ;;
+esac
 export GOPATH="${WORK_DIR}/gopath"
 mkdir -p "${GOPATH}"
 
-if go mod download "example.com/testmod@${MODULE_VERSION}" 2>/dev/null; then
+if go mod download "example.com/testmod@${MODULE_VERSION}" >"${WORK_DIR}/go-download.log" 2>&1; then
   pass
 else
-  # This may fail if the module zip layout is not perfectly conformant
-  skip "go mod download failed (may require exact zip layout)"
+  fail "go mod download example.com/testmod@${MODULE_VERSION} failed via GOPROXY=${GOPROXY}" "$(cat "${WORK_DIR}/go-download.log")"
 fi
+
+# The module cache is read-only, which the work dir cleanup cannot remove.
+go clean -modcache || true
 
 end_suite

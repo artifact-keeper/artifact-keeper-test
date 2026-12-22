@@ -14,7 +14,10 @@ auth_admin
 setup_workdir
 
 REPO_KEY="test-cargo-remote-${RUN_ID}"
+# crates.io splits its registry over two hosts: the sparse index is on
+# index.crates.io, and crates.io itself answers 404 for index paths.
 UPSTREAM_URL="https://crates.io"
+INDEX_UPSTREAM_URL="https://index.crates.io"
 TEST_CRATE="cfg-if"
 TEST_CRATE_VERSION="1.0.0"
 
@@ -23,7 +26,9 @@ TEST_CRATE_VERSION="1.0.0"
 # -------------------------------------------------------------------------
 
 begin_test "Create remote Cargo repository"
-if create_remote_repo "$REPO_KEY" "cargo" "$UPSTREAM_URL"; then
+create_payload=$(jq -n --arg key "$REPO_KEY" --arg up "$UPSTREAM_URL" --arg idx "$INDEX_UPSTREAM_URL" \
+  '{key: $key, name: $key, format: "cargo", repo_type: "remote", upstream_url: $up, index_upstream_url: $idx, is_public: true}')
+if api_post "/api/v1/repositories" "$create_payload" > /dev/null; then
   pass
 else
   fail "could not create remote Cargo repo"
@@ -33,10 +38,25 @@ fi
 # Check upstream reachability
 # -------------------------------------------------------------------------
 
+# Both the index and the crate download must answer from here.
+upstream_reachable() {
+  curl -sf --max-time 10 -o /dev/null "${INDEX_UPSTREAM_URL}/config.json" 2>/dev/null &&
+    curl -sfL --max-time 20 -o /dev/null \
+      "${UPSTREAM_URL}/api/v1/crates/${TEST_CRATE}/${TEST_CRATE_VERSION}/download" 2>/dev/null
+}
+
+# fail_unless_upstream_down MSG: the proxied request failed. That is a product
+# failure unless the upstream has gone away since the check below.
+fail_unless_upstream_down() {
+  if upstream_reachable; then
+    fail "$1"
+  else
+    skip "upstream unreachable (environment problem): crates.io stopped answering during the run"
+  fi
+}
+
 begin_test "Verify upstream reachability"
-# crates.io sparse index uses index.crates.io; also check the main domain
-if curl -sf --max-time 10 "https://index.crates.io/config.json" > /dev/null 2>&1 || \
-   curl -sf --max-time 10 "https://crates.io/api/v1/crates/cfg-if" > /dev/null 2>&1; then
+if upstream_reachable; then
   UPSTREAM_REACHABLE=true
   pass
 else
@@ -75,7 +95,7 @@ if [ -n "${resp:-}" ]; then
     fail "config.json dl is not an absolute URL: '${dl_url}' (bug #743)"
   fi
 else
-  skip "no config.json response to check"
+  fail "no config.json response to check"
 fi
 
 # -------------------------------------------------------------------------
@@ -100,14 +120,17 @@ else
     index_path="/cargo/${REPO_KEY}/index/${prefix1}/${prefix2}/${TEST_CRATE}"
   fi
 
-  if index_resp=$(curl -sf $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
-      "${BASE_URL}${index_path}" 2>/dev/null); then
+  index_file="${WORK_DIR}/index-entry"
+  index_status=$(curl -s $CURL_TIMEOUT -o "$index_file" -w '%{http_code}' \
+    -u "${ADMIN_USER}:${ADMIN_PASS}" "${BASE_URL}${index_path}" 2>/dev/null) || true
+  if [ "$index_status" = "200" ]; then
+    index_resp=$(cat "$index_file")
     if assert_contains "$index_resp" "$TEST_CRATE" \
         "index entry should contain crate name"; then
       pass
     fi
   else
-    skip "sparse index lookup returned error for ${index_path}"
+    fail_unless_upstream_down "sparse index lookup returned ${index_status}, expected 200: GET ${BASE_URL}${index_path}"
   fi
 fi
 
@@ -151,7 +174,7 @@ else
         fail "downloaded crate is empty (fallback)"
       fi
     else
-      fail "crate download returned error"
+      fail_unless_upstream_down "crate download returned error: GET ${download_url} and GET ${fallback_url}"
     fi
   fi
 fi
@@ -160,16 +183,14 @@ begin_test "Verify downloaded crate is a valid gzip archive"
 if [ "$UPSTREAM_REACHABLE" != "true" ]; then
   skip "upstream unreachable"
 elif [ -f "$DL_CRATE" ] && [ -s "$DL_CRATE" ]; then
-  # Crate files are .tar.gz archives; check the gzip magic bytes
-  magic=$(xxd -l 2 -p "$DL_CRATE" 2>/dev/null) || true
-  if [ "$magic" = "1f8b" ]; then
+  # Crate files are .tar.gz archives. The gate runners do not ship xxd.
+  if gzip -t "$DL_CRATE" 2>/dev/null; then
     pass
   else
-    # Some registries may serve uncompressed; at least verify it is non-empty
-    skip "downloaded file does not have gzip magic bytes (may be uncompressed)"
+    fail "downloaded crate is not a valid gzip archive"
   fi
 else
-  skip "no crate file to verify"
+  fail_unless_upstream_down "no crate file to verify: the download above failed"
 fi
 
 begin_test "Pull a second crate version to verify caching"
@@ -187,7 +208,7 @@ else
       fail "cached crate download is empty"
     fi
   else
-    skip "second download attempt failed"
+    fail_unless_upstream_down "second crate download returned error: GET ${fallback_url}"
   fi
 fi
 
