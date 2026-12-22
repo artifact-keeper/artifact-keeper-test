@@ -121,7 +121,7 @@ else
   # Try format-level download
   if curl -sf $CURL_TIMEOUT -H "$(auth_header)" \
       -o "${WORK_DIR}/downloaded2.bin" \
-      "${BASE_URL}/generic/${REPO_KEY}/race-pkg/v1/payload.bin" 2>/dev/null; then
+      "${BASE_URL}/general/${REPO_KEY}/race-pkg/v1/payload.bin" 2>/dev/null; then
     DL_SHA=$(shasum -a 256 "${WORK_DIR}/downloaded2.bin" | awk '{print $1}')
     if [ "$DL_SHA" = "$SHA_A" ] || [ "$DL_SHA" = "$SHA_B" ]; then
       pass
@@ -129,7 +129,7 @@ else
       fail "downloaded artifact does not match either upload (possible corruption)"
     fi
   else
-    skip "could not download artifact to verify integrity"
+    fail "could not download the artifact from the management API or /general to verify integrity"
   fi
 fi
 

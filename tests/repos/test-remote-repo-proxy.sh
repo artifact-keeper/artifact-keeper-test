@@ -43,7 +43,7 @@ fi
 # -------------------------------------------------------------------------
 
 begin_test "Create remote repo with upstream URL"
-UPSTREAM_URL="${BASE_URL}/generic/${UPSTREAM_KEY}"
+UPSTREAM_URL="${BASE_URL}/general/${UPSTREAM_KEY}"
 if create_remote_repo "$REMOTE_KEY" "generic" "$UPSTREAM_URL"; then
   pass
 else
@@ -61,15 +61,14 @@ begin_test "Fetch artifact via remote proxy"
 # upload above answered with the stored row.
 if curl -sf $CURL_TIMEOUT -H "$(auth_header)" \
     -o "${WORK_DIR}/proxied.txt" \
-    "${BASE_URL}/generic/${REMOTE_KEY}/libs/artifact.jar" 2>/dev/null; then
+    "${BASE_URL}/general/${REMOTE_KEY}/libs/artifact.jar" 2>/dev/null; then
   PROXY_FETCHED=1
-  if [ -s "${WORK_DIR}/proxied.txt" ]; then
+  if assert_eq "$(cat "${WORK_DIR}/proxied.txt")" "upstream-content-${RUN_ID}" \
+      "proxy fetch through ${REMOTE_KEY} did not return the upstream's bytes"; then
     pass
-  else
-    fail "proxy fetch of libs/artifact.jar through ${REMOTE_KEY} answered 2xx with an empty body"
   fi
 else
-  skip "remote proxy fetch not supported for this configuration"
+  fail "GET /general/${REMOTE_KEY}/libs/artifact.jar did not fetch the artifact from ${UPSTREAM_URL}"
 fi
 
 # -------------------------------------------------------------------------

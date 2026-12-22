@@ -11,7 +11,7 @@
 #
 # Requires: curl, grep
 
-source "$(dirname "$0")/../../lib/common.sh"
+source "$(dirname "$0")/../lib/common.sh"
 
 begin_suite "metrics-inflight-leak"
 auth_admin
@@ -19,14 +19,30 @@ setup_workdir
 
 LOCAL_KEY="test-inflight-${RUN_ID}"
 
-# Helper: get the current in-flight gauge value for a given method/path.
-# Returns 0 if the metric doesn't exist yet (no requests made to that path).
+# get_inflight_gauge: print the in-flight gauge summed over every method/path.
+# Prints nothing when the scrape fails or holds no gauge line, so a missing
+# metric is never read as 0. The scrape is itself in flight and counts as 1.
 get_inflight_gauge() {
-  local resp
-  resp=$(curl -sf --max-time 10 "${BASE_URL}/metrics" 2>/dev/null) || resp=""
   # Prometheus format: ak_http_requests_in_flight{method="...",path="..."} <value>
-  # Sum all in-flight values across all method/path combos
-  echo "$resp" | grep '^ak_http_requests_in_flight{' | awk '{sum += $2} END {printf "%.0f\n", sum+0}'
+  api_get "/api/v1/admin/metrics" --max-time 10 2>/dev/null \
+    | awk '/^ak_http_requests_in_flight\{/ {sum += $2; n++} END {if (n) printf "%.0f\n", sum}' || true
+}
+
+# judge_gauge VALUE CEILING WHEN: pass when VALUE is a number no higher than
+# CEILING; fail when the gauge was absent or is higher.
+judge_gauge() {
+  if ! [[ "$1" =~ ^[0-9]+$ ]] || ! [[ "$2" =~ ^[0-9]+$ ]]; then
+    fail "ak_http_requests_in_flight is absent from /api/v1/admin/metrics $3 (value '$1', ceiling '$2')"
+  elif [ "$1" -le "$2" ]; then
+    pass
+  else
+    fail "in-flight gauge is $1 $3 (expected at most $2)"
+  fi
+}
+
+# ceiling_from BEFORE: BEFORE + 1, or nothing when BEFORE was absent.
+ceiling_from() {
+  if [[ "$1" =~ ^[0-9]+$ ]]; then echo $(( $1 + 1 )); fi
 }
 
 # =========================================================================
@@ -34,10 +50,10 @@ get_inflight_gauge() {
 # =========================================================================
 
 begin_test "Metrics endpoint is available"
-if curl -sf --max-time 10 "${BASE_URL}/metrics" > /dev/null 2>&1; then
+if api_get "/api/v1/admin/metrics" --max-time 10 > /dev/null 2>&1; then
   pass
 else
-  fail "GET /metrics returned error"
+  fail "GET /api/v1/admin/metrics returned error"
 fi
 
 begin_test "In-flight gauge is zero when idle"
@@ -46,12 +62,7 @@ curl -sf --max-time 5 "${BASE_URL}/health" > /dev/null 2>&1 || true
 curl -sf --max-time 5 "${BASE_URL}/readyz" > /dev/null 2>&1 || true
 sleep 1
 GAUGE=$(get_inflight_gauge)
-if [ "$GAUGE" -le 1 ] 2>/dev/null; then
-  # 1 is acceptable because our own /metrics request is in-flight
-  pass
-else
-  fail "in-flight gauge is $GAUGE when idle (expected 0 or 1)"
-fi
+judge_gauge "$GAUGE" 1 "when idle"
 
 # =========================================================================
 # Section 2: Client disconnect during upload
@@ -79,7 +90,7 @@ for i in $(seq 1 5); do
     -u "${ADMIN_USER}:${ADMIN_PASS}" \
     -X PUT \
     -T "${WORK_DIR}/large-file.bin" \
-    "${BASE_URL}/generic/${LOCAL_KEY}/aborted-${i}/large-file.bin" \
+    "${BASE_URL}/api/v1/repositories/${LOCAL_KEY}/artifacts/aborted-${i}/large-file.bin" \
     > /dev/null 2>&1 || true
 done
 
@@ -89,15 +100,8 @@ sleep 3
 # Check gauge after aborted uploads
 AFTER=$(get_inflight_gauge)
 
-# The gauge should be back near zero (1 is acceptable due to our own metrics request).
 # Without the fix, it would be 5+ (one leaked increment per aborted request).
-if [ "$AFTER" -le 1 ] 2>/dev/null; then
-  pass
-elif [ "$AFTER" -le "$((BEFORE + 1))" ] 2>/dev/null; then
-  pass
-else
-  fail "in-flight gauge leaked: before=$BEFORE, after=$AFTER (expected near 0 after aborted uploads)"
-fi
+judge_gauge "$AFTER" "$(ceiling_from "$BEFORE")" "after aborted uploads (before: ${BEFORE:-absent})"
 
 # =========================================================================
 # Section 3: Rapid connect/disconnect
@@ -118,13 +122,7 @@ sleep 2
 
 AFTER=$(get_inflight_gauge)
 
-if [ "$AFTER" -le 1 ] 2>/dev/null; then
-  pass
-elif [ "$AFTER" -le "$((BEFORE + 1))" ] 2>/dev/null; then
-  pass
-else
-  fail "in-flight gauge leaked after rapid disconnect: before=$BEFORE, after=$AFTER"
-fi
+judge_gauge "$AFTER" "$(ceiling_from "$BEFORE")" "after rapid disconnects (before: ${BEFORE:-absent})"
 
 # =========================================================================
 # Section 4: Normal requests still decrement properly
@@ -141,11 +139,7 @@ done
 sleep 1
 FINAL=$(get_inflight_gauge)
 
-if [ "$FINAL" -le 1 ] 2>/dev/null; then
-  pass
-else
-  fail "in-flight gauge is $FINAL after normal requests (expected 0 or 1)"
-fi
+judge_gauge "$FINAL" 1 "after normal requests"
 
 # =========================================================================
 # Cleanup

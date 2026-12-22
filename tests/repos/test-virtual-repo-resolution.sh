@@ -138,14 +138,13 @@ fi
 begin_test "Download artifact through virtual repo format endpoint"
 if curl -sf $CURL_TIMEOUT -H "$(auth_header)" \
     -o "${WORK_DIR}/resolved.txt" \
-    "${BASE_URL}/generic/${VIRTUAL_KEY}/shared/file.txt" 2>/dev/null; then
-  if [ -s "${WORK_DIR}/resolved.txt" ]; then
+    "${BASE_URL}/general/${VIRTUAL_KEY}/shared/file.txt" 2>/dev/null; then
+  if assert_eq "$(cat "${WORK_DIR}/resolved.txt")" "content-from-A-${RUN_ID}" \
+      "virtual repo did not serve the bytes uploaded to member ${LOCAL_A}"; then
     pass
-  else
-    skip "downloaded file is empty"
   fi
 else
-  skip "virtual repo format-level resolution not supported for generic format"
+  fail "GET /general/${VIRTUAL_KEY}/shared/file.txt did not resolve through the virtual repo to member ${LOCAL_A}"
 fi
 
 # -------------------------------------------------------------------------

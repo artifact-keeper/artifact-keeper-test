@@ -269,7 +269,7 @@ elif [ "$anon_status" = "301" ] || [ "$anon_status" = "302" ]; then
 else
   # Try format-level endpoint
   anon_status2=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
-    "${BASE_URL}/generic/${GENERIC_REPO}/pkg/v1/file.txt") || true
+    "${BASE_URL}/general/${GENERIC_REPO}/pkg/v1/file.txt") || true
   if [ "$anon_status2" = "200" ]; then
     pass
   else
@@ -330,7 +330,7 @@ elif [ "$priv_status" = "403" ]; then
 else
   # Try format-level endpoint
   priv_status2=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
-    "${BASE_URL}/generic/${PRIVATE_REPO}/secret/file.txt") || true
+    "${BASE_URL}/general/${PRIVATE_REPO}/secret/file.txt") || true
   if [ "$priv_status2" = "401" ] || [ "$priv_status2" = "403" ]; then
     pass
   else
