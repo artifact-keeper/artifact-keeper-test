@@ -3,7 +3,8 @@
 #
 # Verifies that the WASM plugin runtime enforces resource limits and that
 # malformed or resource-hungry plugins are handled gracefully. If the plugin
-# system is not available in the test environment, tests are skipped.
+# system is not available, the suite fails under RELEASE_GATE=1 and skips
+# otherwise.
 
 source "$(dirname "$0")/../lib/common.sh"
 
@@ -21,7 +22,8 @@ plugin_status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
   "${BASE_URL}/api/v1/plugins") || true
 
 if [ "$plugin_status" = "404" ]; then
-  skip "plugin endpoints not available (HTTP 404); WASM plugin system may not be deployed"
+  # Plugins are on by default, so in the gate a missing route is a failure.
+  require_or_fail "plugin endpoints not available (HTTP 404); WASM plugin system may not be deployed"
 elif [ "$plugin_status" = "200" ]; then
   pass
 elif [ "$plugin_status" = "401" ] || [ "$plugin_status" = "403" ]; then
@@ -56,7 +58,14 @@ version = "1.0.0"
 key = "${name}"
 display_name = "WASM sandbox probe"
 TOML
-  if ! (cd "$dir" && zip -q "../$1.zip" plugin.toml plugin.wasm); then
+  if ! python3 - "$dir" "${WORK_DIR}/$1.zip" <<'PY'
+import os, sys, zipfile
+src, out = sys.argv[1:]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    for name in ("plugin.toml", "plugin.wasm"):
+        z.write(os.path.join(src, name), name)
+PY
+  then
     fail "could not build the plugin package"
     return 0
   fi
@@ -80,10 +89,6 @@ TOML
     pass
   fi
 }
-
-if [ "$plugin_status" != "404" ]; then
-  require_cmd zip
-fi
 
 begin_test "Reject malformed WASM binary upload"
 if [ "$plugin_status" = "404" ]; then
