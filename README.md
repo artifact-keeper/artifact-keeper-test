@@ -1,10 +1,10 @@
 # artifact-keeper-test
 
-Release gate test infrastructure for [Artifact Keeper](https://github.com/artifact-keeper/artifact-keeper). Every release candidate must pass this full test suite before a version tag is cut.
+Release gate test infrastructure for [Artifact Keeper](https://github.com/artifact-keeper/artifact-keeper). A release is blocked when a blocking job in `release-gate.yml` fails. Some jobs are advisory: they run and report but never block (see [What blocks a release](#what-blocks-a-release)).
 
 ## How It Works
 
-A release workflow in any Artifact Keeper repo calls into this repository's `release-gate.yml` workflow. That workflow deploys the candidate build into an isolated Kubernetes namespace on the self-hosted rocky cluster, runs the full test suite, collects results, and tears everything down.
+A release workflow in any Artifact Keeper repo calls into this repository's `release-gate.yml` workflow. That workflow deploys the candidate build into an isolated Kubernetes namespace on the self-hosted rocky cluster, runs the test suites against it, runs the Deployment Test Framework tiers ([`deploy-test/`](deploy-test/README.md)) on separate runners, collects results, and tears everything down.
 
 ```
 artifact-keeper release workflow
@@ -14,65 +14,80 @@ artifact-keeper release workflow
 │         release-gate.yml (this repo)        │
 │                                             │
 │  1. Deploy candidate build to test-<run-id> │
-│  2. Run test suites                         │
+│  2. Run test suites and DTF tiers           │
 │  3. Collect JUnit XML results               │
 │  4. Teardown namespace                      │
 │                                             │
-│  Pass ──► Release proceeds                  │
-│  Fail ──► Release blocked                   │
+│  Blocking jobs pass  ──► Release proceeds   │
+│  A blocking job fails ──► Release blocked   │
 └─────────────────────────────────────────────┘
 ```
 
 ## Test Pipeline
 
-Tests run in a dependency chain. Earlier suites validate basic functionality before later suites stress the system.
+Jobs run in a dependency chain. A candidate that fails the clean-install smoke test is not deployed, so no suite that needs the deployment runs.
 
 ```
-deploy-test-env
+version-set-integrity
     │
-    ├── format-tests (8 parallel batches, 38 formats)
-    ├── security-tests
-    └── compatibility-tests
+    ├── clean-install-smoke
+    │       ├── chart-upgrade-smoke
+    │       └── deploy
+    │             ├── format, security, API and release-gate suites (in parallel)
+    │             ▼ (runs even if a suite failed)
+    │           stress-tests
+    │             ▼
+    │           resilience-tests (one category at a time)
     │
-    ▼ (all pass)
-stress-tests
+    └── dtf-gate, dtf-advisory (own Docker Compose stacks)
     │
-    ▼ (passes)
-resilience-tests (5 parallel categories)
-    │
-    ▼ (all pass)
+    ▼
 collect-results ──► teardown
 ```
 
+## What blocks a release
+
+This describes a full run (`test_suite: all`, `only_jobs` empty). The authority is the `Gate check` step of `collect-results` and the `continue-on-error` settings in `release-gate.yml`.
+
+| Blocking jobs | What they run |
+|---|---|
+| `version-set-integrity`, `clean-install-smoke`, `chart-upgrade-smoke`, `deploy` | Image set, fresh install, chart upgrade, test deployment |
+| `clean-install-smoke-with-deps` | Only when the `run_smoke_with_deps` input is true (default false) |
+| `real-flow-smoke`, `scan-completion-gate`, `sbom-correctness-gate`, `pinned-cve-gate`, `pinned-cve-image-gate` | Scripts in `tests/release-gate/` |
+| `format-tests` | The format scripts named in a batch |
+| `format-tests-registration-check` | `scripts/check-formats-registration.sh`, a static check of the batch and audit-exclusion lists. It runs no tests |
+| `security-tests` | `tests/security/` |
+| `compatibility-tests`, `repo-tests`, `promotion-tests`, `rbac-tests`, `lifecycle-tests`, `webhook-tests`, `search-tests`, `platform-tests`, `auth-tests`, `admin-tests`, `pullthrough-tests` | The matching `tests/` directory |
+| `resilience-tests` | The `crash`, `restart`, `network`, `storage` and `data` categories |
+| `build-dtf-probes`, `dtf-gate` | The DTF tiers named in a `dtf-gate` group |
+
+| Advisory (never blocks) | What it runs |
+|---|---|
+| `format-tests-audit` | Format scripts not named in a batch |
+| `dtf-advisory` | The DTF tiers named in a `dtf-advisory` group |
+| `stress-tests` | `tests/stress/` |
+| `cli-smoke` | The released `ak` CLI against the candidate |
+| `scan-completion-gate-scaffolds-pending` | A scan completion scaffold that does not assert on the candidate |
+
+`teardown` is cleanup and never blocks. The mesh scripts in `tests/mesh/` and the nightly mesh lane (`nightly-mesh.yml`) are not run by any schedule or caller. Where a new test has to be registered is in [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md#where-a-test-goes-and-what-makes-it-block).
+
 ## Test Suites
 
-### Format Tests (38 scripts)
+### Format Tests
 
-Each of the 38 package format handlers gets an E2E test that creates a repository, publishes a package using the native protocol, consumes it, and verifies metadata through the REST API.
+A format test creates a repository, publishes a package using the native protocol, consumes it, and verifies metadata through the REST API.
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        Format Test Batches                         │
-├──────────────────┬──────────────────────────────────────────────────┤
-│ Node             │ npm, vscode                                     │
-│ Python           │ pypi, conda, huggingface, mlmodel               │
-│ JVM              │ maven, sbt                                      │
-│ Rust/Go/Swift    │ cargo, go, swift, pub                           │
-│ System Packages  │ debian, rpm, alpine, opkg                       │
-│ Containers       │ oci, helm, incus                                │
-│ Misc Native      │ terraform, composer, hex, rubygems, nuget,      │
-│                  │ cocoapods, cran                                  │
-│ Generic/Protocol │ generic, gitlfs, protobuf, bazel, conan,        │
-│                  │ ansible, p2, jetbrains, agentplugins, vagrant,   │
-│                  │ wasm, puppet, chef                               │
-│ MCP Registry     │ mcp (hosted, own-repos, run the server, OCI pin, │
-│                  │ backing holds, Remote/Virtual)                   │
-└──────────────────┴──────────────────────────────────────────────────┘
+```bash
+# How many format scripts there are
+ls tests/formats/test-*.sh | wc -l
+
+# The blocking batches and the scripts each one names
+grep -B1 -E '^ +scripts: "' .github/workflows/release-gate.yml
 ```
 
-### Resilience Tests (18 scripts)
+### Resilience Tests
 
-These tests verify that Artifact Keeper handles infrastructure failures gracefully: no data loss, no corruption, clean error messages, and recovery within 30 seconds.
+These tests verify that Artifact Keeper handles infrastructure failures gracefully: no data loss, no corruption, clean error messages, and recovery within 30 seconds. Every category blocks. Count the scripts with `find tests/resilience -name 'test-*.sh' | wc -l`.
 
 ```
 resilience/
@@ -86,19 +101,20 @@ resilience/
 
 ### Stress Tests
 
+Advisory: a failure does not block a release.
+
 - **Concurrent uploads**: 20 parallel uploads, assert 95%+ success rate
 - **Throughput**: Sequential upload/download of 10MB files, assert > 1 MB/s
 
 ### Security Tests
 
-- **Trivy scan**: Upload an OCI image, verify vulnerability scan results appear
-- **Quality gate**: Create a gate with `max_critical_issues: 0`, verify enforcement
+Blocking. The suite includes Trivy scanning and quality gate enforcement among its checks. Count the scripts with `find tests/security -name 'test-*.sh' | wc -l`.
 
-### Mesh Tests (5 scripts)
+### Mesh Tests
 
-Deployed as 4 separate instances (main + 3 peers), each with its own backend, database, and search engine. Tests validate the mesh replication protocol.
+`mesh-tests.yml` deploys 4 separate instances (main + 3 peers), each with its own backend, database, and search engine, and runs `tests/mesh/` to validate the mesh replication protocol.
 
-Not part of the release gate: the gate's `mesh-tests` job was removed (artifact-keeper/artifact-keeper#6135) because it never exercised real replication. These scripts run on their own through `mesh-tests.yml`. Real multi-instance coverage is the nightly mesh lane (artifact-keeper/artifact-keeper#6120).
+Not part of the release gate: the gate's `mesh-tests` job was removed (artifact-keeper/artifact-keeper#6135) because it never exercised real replication. `mesh-tests.yml` is a reusable workflow that nothing calls. The nightly mesh lane (`nightly-mesh.yml`, artifact-keeper/artifact-keeper#6120) has no schedule and no caller either. No release run or schedule executes `tests/mesh/` or the five `mesh-*` DTF tiers. Peer replication is still exercised by `dtf-gate` tiers that run a second instance, such as `push-sync-native-formats`, `push-sync-partition-retry` and `promotion-peer-delivery`, and those block a release.
 
 ```
 ┌──────────┐     sync      ┌──────────┐
@@ -245,7 +261,7 @@ jobs:
       GHCR_DOCKER_CONFIG: ${{ secrets.GHCR_DOCKER_CONFIG }}
 ```
 
-The release gate will block the release if any test fails. Inputs must be plain names (`^[A-Za-z0-9._/-]{1,128}$`, no leading `-`) and `backend_digest` a `sha256:` digest; anything else fails `scripts/validate-gate-inputs.sh` before the gate starts.
+The release gate blocks the release when a blocking job fails (see [What blocks a release](#what-blocks-a-release)). The `artifact-keeper` repo calls `release-gate.yml` at a pinned commit SHA rather than `@main`. Inputs must be plain names (`^[A-Za-z0-9._/-]{1,128}$`, no leading `-`) and `backend_digest` a `sha256:` digest; anything else fails `scripts/validate-gate-inputs.sh` before the gate starts.
 
 ## Repository Structure
 
@@ -253,31 +269,37 @@ The release gate will block the release if any test fails. Inputs must be plain 
 artifact-keeper-test/
 ├── .github/workflows/
 │   ├── release-gate.yml           Unified release coordinator
-│   ├── format-tests.yml           Reusable: 38 format E2E tests
-│   ├── stress-tests.yml           Reusable: concurrent uploads, throughput
-│   ├── resilience-tests.yml       Reusable: crash, restart, network, storage, data
-│   └── mesh-tests.yml             Reusable: peer replication suite
-├── helm/
-│   ├── values-test.yaml           Single-instance test overlay
-│   └── values-test-mesh.yaml      Mesh topology overlay (4 instances)
+│   ├── nightly-mesh.yml           Mesh tier lane (no schedule, no caller)
+│   ├── nightly-s3-formats.yml     Format suites with S3 as default storage
+│   ├── format-tests.yml           Reusable format suite (no caller)
+│   ├── stress-tests.yml           Reusable stress suite (no caller)
+│   ├── resilience-tests.yml       Reusable resilience suite (no caller)
+│   └── mesh-tests.yml             Reusable mesh suite (no caller)
+├── deploy-test/                   Deployment Test Framework (DTF): tiers, profiles, harness
+├── helm/                          Test values overlays
 ├── tests/
-│   ├── lib/
-│   │   ├── common.sh              Auth, API helpers, assertions, JUnit output
-│   │   └── wait-for-ready.sh      Health endpoint poller
-│   ├── formats/                   38 format test scripts
-│   ├── security/                  Trivy scan, quality gate enforcement
-│   ├── stress/                    Concurrent uploads, throughput
-│   ├── resilience/
-│   │   ├── crash/                 SIGKILL, OOM, graceful shutdown
-│   │   ├── restart/               Rolling, reschedule, reboot, DB restart
-│   │   ├── network/               Latency, packet loss, timeout, partition
-│   │   ├── storage/               Disk full, read-only, PVC remount
-│   │   └── data/                  Concurrent writes, large files, corruption
-│   ├── mesh/                      Peer registration, sync, heartbeat
-│   └── compatibility/             API version compatibility
-├── scripts/
-│   ├── create-test-namespace.sh   Namespace + Helm install
-│   ├── teardown-test-namespace.sh Log collection + cleanup
-│   └── run-suite.sh               Suite orchestrator with timeout
-└── docs/plans/                    Design documents
+│   ├── lib/                       Shared shell helpers and harness self-tests
+│   ├── fixtures/                  Test fixtures
+│   ├── admin/                     Admin features
+│   ├── api/                       API error contracts (no gate job)
+│   ├── auth/                      Authentication
+│   ├── compatibility/             API version compatibility
+│   ├── formats/                   Package format tests
+│   ├── lifecycle/                 Lifecycle policies
+│   ├── mesh/                      Peer registration and sync (no gate job)
+│   ├── platform/                  Platform features
+│   ├── promotion/                 Promotion
+│   ├── proto/                     Protobuf definitions
+│   ├── pullthrough/               Pull-through proxying
+│   ├── rbac/                      Role-based access control
+│   ├── release-gate/              Smoke and gate scripts
+│   ├── repos/                     Repository management
+│   ├── resilience/                crash, restart, network, storage, data
+│   ├── scenarios/                 Multi-role scenarios (no gate job)
+│   ├── search/                    Search
+│   ├── security/                  Security
+│   ├── stress/                    Load tests
+│   └── webhooks/                  Webhook delivery
+├── scripts/                       Namespace lifecycle, suite runner, gate helpers
+└── docs/                          Contributor guide and audits
 ```
