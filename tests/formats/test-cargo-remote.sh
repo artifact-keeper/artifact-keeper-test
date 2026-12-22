@@ -3,7 +3,8 @@
 #
 # Covers:
 #   - Remote proxy (bug #743): create remote Cargo repo pointing at crates.io,
-#     verify config.json has absolute dl URL, pull a known crate
+#     verify config.json has an absolute dl URL that points back at the proxy
+#     repository, pull a known crate
 #
 # Requires: curl, jq
 
@@ -14,7 +15,10 @@ auth_admin
 setup_workdir
 
 REPO_KEY="test-cargo-remote-${RUN_ID}"
+# crates.io splits its registry over two hosts: the sparse index is on
+# index.crates.io, and crates.io itself answers 404 for index paths.
 UPSTREAM_URL="https://crates.io"
+INDEX_UPSTREAM_URL="https://index.crates.io"
 TEST_CRATE="cfg-if"
 TEST_CRATE_VERSION="1.0.0"
 
@@ -23,7 +27,9 @@ TEST_CRATE_VERSION="1.0.0"
 # -------------------------------------------------------------------------
 
 begin_test "Create remote Cargo repository"
-if create_remote_repo "$REPO_KEY" "cargo" "$UPSTREAM_URL"; then
+create_payload=$(jq -n --arg key "$REPO_KEY" --arg up "$UPSTREAM_URL" --arg idx "$INDEX_UPSTREAM_URL" \
+  '{key: $key, name: $key, format: "cargo", repo_type: "remote", upstream_url: $up, index_upstream_url: $idx, is_public: true}')
+if api_post "/api/v1/repositories" "$create_payload" > /dev/null; then
   pass
 else
   fail "could not create remote Cargo repo"
@@ -33,15 +39,42 @@ fi
 # Check upstream reachability
 # -------------------------------------------------------------------------
 
+# Both the index and the crate download must answer from here.
+upstream_reachable() {
+  curl -sf --max-time 10 -o /dev/null "${INDEX_UPSTREAM_URL}/config.json" 2>/dev/null &&
+    curl -sfL --max-time 20 -o /dev/null \
+      "${UPSTREAM_URL}/api/v1/crates/${TEST_CRATE}/${TEST_CRATE_VERSION}/download" 2>/dev/null
+}
+
+# upstream_down MSG: this script has shown that crates.io does not answer. In
+# the release gate that is an infra failure, because a lane that evaluated
+# nothing must not go green. Elsewhere it is a visible skip.
+upstream_down() {
+  local msg="environment problem, upstream unreachable: $1"
+  if [ "${RELEASE_GATE:-0}" = "1" ]; then
+    infra_fail "$msg"
+  else
+    skip "$msg"
+  fi
+}
+
+# fail_unless_upstream_down MSG: the proxied request failed. That is a product
+# failure unless the upstream has gone away since the check below.
+fail_unless_upstream_down() {
+  if upstream_reachable; then
+    fail "$1"
+  else
+    upstream_down "crates.io stopped answering during the run"
+  fi
+}
+
 begin_test "Verify upstream reachability"
-# crates.io sparse index uses index.crates.io; also check the main domain
-if curl -sf --max-time 10 "https://index.crates.io/config.json" > /dev/null 2>&1 || \
-   curl -sf --max-time 10 "https://crates.io/api/v1/crates/cfg-if" > /dev/null 2>&1; then
+if upstream_reachable; then
   UPSTREAM_REACHABLE=true
   pass
 else
   UPSTREAM_REACHABLE=false
-  skip "crates.io unreachable from test environment"
+  upstream_down "crates.io does not answer from the test environment"
 fi
 
 # -------------------------------------------------------------------------
@@ -50,9 +83,21 @@ fi
 # The config.json returned by the proxied Cargo repo must have a `dl` field
 # that is a full absolute URL, not a relative path. Cargo clients use this
 # URL template to download crates, and a relative value breaks resolution.
+# It must also point at this repository, or the downloads below would not go
+# through the proxy under test.
 # -------------------------------------------------------------------------
 
 CARGO_REPO_URL="${BASE_URL}/cargo/${REPO_KEY}"
+
+# dl_is_proxied URL: URL is absolute and its path is under /cargo/REPO_KEY/.
+# Only the path is compared: the backend may advertise another origin than
+# BASE_URL, or a path prefix in front of /cargo.
+dl_is_proxied() {
+  local path
+  [[ "$1" =~ ^https?://[^/?#]+(/[^?#]*) ]] || return 1
+  path="${BASH_REMATCH[1]}"
+  [[ "$path" == */cargo/"${REPO_KEY}"/* ]]
+}
 
 begin_test "GET config.json from remote Cargo repo (bug #743)"
 if resp=$(curl -sf $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
@@ -64,18 +109,20 @@ else
   fail "config.json endpoint not reachable"
 fi
 
-begin_test "Verify config.json dl URL is absolute (bug #743)"
+begin_test "Verify config.json dl URL is absolute and points at the proxy (bug #743)"
 if [ -n "${resp:-}" ]; then
   dl_url=$(echo "$resp" | jq -r '.dl // empty') || true
   if [ -z "$dl_url" ] || [ "$dl_url" = "null" ]; then
     fail "config.json has no dl field (bug #743)"
-  elif [[ "$dl_url" == http://* ]] || [[ "$dl_url" == https://* ]]; then
-    pass
-  else
+  elif [[ "$dl_url" != http://* ]] && [[ "$dl_url" != https://* ]]; then
     fail "config.json dl is not an absolute URL: '${dl_url}' (bug #743)"
+  elif ! dl_is_proxied "$dl_url"; then
+    fail "config.json dl does not point at the proxy repository: '${dl_url}', expected a path under /cargo/${REPO_KEY}/"
+  else
+    pass
   fi
 else
-  skip "no config.json response to check"
+  fail "no config.json response to check"
 fi
 
 # -------------------------------------------------------------------------
@@ -100,14 +147,17 @@ else
     index_path="/cargo/${REPO_KEY}/index/${prefix1}/${prefix2}/${TEST_CRATE}"
   fi
 
-  if index_resp=$(curl -sf $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
-      "${BASE_URL}${index_path}" 2>/dev/null); then
+  index_file="${WORK_DIR}/index-entry"
+  index_status=$(curl -s $CURL_TIMEOUT -o "$index_file" -w '%{http_code}' \
+    -u "${ADMIN_USER}:${ADMIN_PASS}" "${BASE_URL}${index_path}" 2>/dev/null) || true
+  if [ "$index_status" = "200" ]; then
+    index_resp=$(cat "$index_file")
     if assert_contains "$index_resp" "$TEST_CRATE" \
         "index entry should contain crate name"; then
       pass
     fi
   else
-    skip "sparse index lookup returned error for ${index_path}"
+    fail_unless_upstream_down "sparse index lookup returned ${index_status}, expected 200: GET ${BASE_URL}${index_path}"
   fi
 fi
 
@@ -115,44 +165,33 @@ begin_test "Download crate through remote proxy using dl URL"
 if [ "$UPSTREAM_REACHABLE" != "true" ]; then
   skip "upstream unreachable"
 else
-  # Use the dl URL from config.json if available, otherwise construct it
+  # Cargo can only use the dl URL that config.json advertises, so there is no
+  # hand-built path to fall back on. A dl URL that leaves the proxy is not
+  # downloaded from: it would test another server and send it the credentials.
   dl_url="${dl_url:-}"
   download_url=""
-  if [ -n "$dl_url" ] && [ "$dl_url" != "null" ]; then
-    # The dl URL may be a template with {crate} and {version} placeholders,
-    # or it may be a base URL that needs /crate/version/download appended
-    if [[ "$dl_url" == *"{crate}"* ]]; then
-      download_url=$(echo "$dl_url" | sed "s/{crate}/${TEST_CRATE}/g; s/{version}/${TEST_CRATE_VERSION}/g")
-    else
-      # Standard Cargo API layout: dl_url/crate_name/version/download
-      download_url="${dl_url}/${TEST_CRATE}/${TEST_CRATE_VERSION}/download"
-    fi
+  if ! dl_is_proxied "$dl_url"; then
+    :
+  elif [[ "$dl_url" == *"{crate}"* ]]; then
+    # A template with {crate} and {version} placeholders
+    download_url=$(echo "$dl_url" | sed "s/{crate}/${TEST_CRATE}/g; s/{version}/${TEST_CRATE_VERSION}/g")
   else
-    # Fallback: use the standard Cargo API download path
-    download_url="${BASE_URL}/cargo/${REPO_KEY}/api/v1/crates/${TEST_CRATE}/${TEST_CRATE_VERSION}/download"
+    # Standard Cargo API layout: dl_url/crate_name/version/download
+    download_url="${dl_url}/${TEST_CRATE}/${TEST_CRATE_VERSION}/download"
   fi
 
   DL_CRATE="${WORK_DIR}/downloaded.crate"
-  if curl -sf $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
-      -o "$DL_CRATE" -L "$download_url" 2>/dev/null; then
+  if [ -z "$download_url" ]; then
+    fail "config.json advertises no dl URL under /cargo/${REPO_KEY}/ to download from"
+  elif dl_status=$(curl -sfL $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
+      -o "$DL_CRATE" -w '%{http_code}' "$download_url" 2>/dev/null); then
     if [ -s "$DL_CRATE" ]; then
       pass
     else
-      fail "downloaded crate is empty"
+      fail "downloaded crate is empty: GET ${download_url}"
     fi
   else
-    # Try the standard API path as fallback
-    fallback_url="${BASE_URL}/cargo/${REPO_KEY}/api/v1/crates/${TEST_CRATE}/${TEST_CRATE_VERSION}/download"
-    if curl -sf $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
-        -o "$DL_CRATE" -L "$fallback_url" 2>/dev/null; then
-      if [ -s "$DL_CRATE" ]; then
-        pass
-      else
-        fail "downloaded crate is empty (fallback)"
-      fi
-    else
-      fail "crate download returned error"
-    fi
+    fail_unless_upstream_down "crate download returned ${dl_status}, expected 200: GET ${download_url} (dl URL from config.json)"
   fi
 fi
 
@@ -160,34 +199,34 @@ begin_test "Verify downloaded crate is a valid gzip archive"
 if [ "$UPSTREAM_REACHABLE" != "true" ]; then
   skip "upstream unreachable"
 elif [ -f "$DL_CRATE" ] && [ -s "$DL_CRATE" ]; then
-  # Crate files are .tar.gz archives; check the gzip magic bytes
-  magic=$(xxd -l 2 -p "$DL_CRATE" 2>/dev/null) || true
-  if [ "$magic" = "1f8b" ]; then
+  # Crate files are .tar.gz archives. The gate runners do not ship xxd.
+  if gzip -t "$DL_CRATE" 2>/dev/null; then
     pass
   else
-    # Some registries may serve uncompressed; at least verify it is non-empty
-    skip "downloaded file does not have gzip magic bytes (may be uncompressed)"
+    fail "downloaded crate is not a valid gzip archive"
   fi
 else
-  skip "no crate file to verify"
+  fail_unless_upstream_down "no crate file to verify: the download above failed"
 fi
 
 begin_test "Pull a second crate version to verify caching"
 if [ "$UPSTREAM_REACHABLE" != "true" ]; then
   skip "upstream unreachable"
 else
-  # Pull the same crate again; should succeed (possibly from cache)
+  # Pull the same crate again from the same advertised URL; should succeed
+  # (possibly from cache)
   DL_CRATE2="${WORK_DIR}/downloaded2.crate"
-  fallback_url="${BASE_URL}/cargo/${REPO_KEY}/api/v1/crates/${TEST_CRATE}/${TEST_CRATE_VERSION}/download"
-  if curl -sf $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
-      -o "$DL_CRATE2" -L "$fallback_url" 2>/dev/null; then
+  if [ -z "$download_url" ]; then
+    fail "config.json advertises no dl URL under /cargo/${REPO_KEY}/ to download from"
+  elif dl_status=$(curl -sfL $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
+      -o "$DL_CRATE2" -w '%{http_code}' "$download_url" 2>/dev/null); then
     if [ -s "$DL_CRATE2" ]; then
       pass
     else
-      fail "cached crate download is empty"
+      fail "cached crate download is empty: GET ${download_url}"
     fi
   else
-    skip "second download attempt failed"
+    fail_unless_upstream_down "second crate download returned ${dl_status}, expected 200: GET ${download_url} (dl URL from config.json)"
   fi
 fi
 
