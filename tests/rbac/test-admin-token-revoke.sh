@@ -18,6 +18,9 @@ TEST_EMAIL="e2e-tokenrev-${RUN_ID}@test.local"
 TOKEN_NAME="e2e-revokable-${RUN_ID}"
 TOKEN_REVOCATION_TIMEOUT_S="${TOKEN_REVOCATION_TIMEOUT_S:-15}"
 REVOKED_STATUS=""
+# Set once the token has authenticated. A token that never worked would also be
+# refused after the revoke, so the revocation check fails without it.
+TOKEN_WORKED=false
 
 # wait_until predicate: true once the revoked token is refused. Leaves the last
 # HTTP status in REVOKED_STATUS for the failure message, which is why the check
@@ -115,6 +118,25 @@ else
 fi
 
 # -------------------------------------------------------------------------
+# Verify the token works before revocation
+# -------------------------------------------------------------------------
+
+begin_test "API token authenticates requests before revocation"
+if [ -n "${TOKEN_VALUE:-}" ] && [ "$TOKEN_VALUE" != "null" ]; then
+  status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
+    -H "Authorization: Bearer ${TOKEN_VALUE}" \
+    "${BASE_URL}/api/v1/repositories" 2>/dev/null) || true
+  if [ "$status" -ge 200 ] 2>/dev/null && [ "$status" -lt 300 ] 2>/dev/null; then
+    TOKEN_WORKED=true
+    pass
+  else
+    fail "API token returned HTTP ${status} before revocation"
+  fi
+else
+  fail "no token value was returned at creation"
+fi
+
+# -------------------------------------------------------------------------
 # Revoke the token
 # -------------------------------------------------------------------------
 
@@ -152,14 +174,14 @@ fi
 # -------------------------------------------------------------------------
 
 begin_test "Revoked token is rejected"
-if [ -n "${TOKEN_VALUE:-}" ] && [ "$TOKEN_VALUE" != "null" ]; then
+if [ "$TOKEN_WORKED" = "true" ]; then
   if wait_until "revoked token to be rejected" "$TOKEN_REVOCATION_TIMEOUT_S" revoked_token_rejected; then
     pass
   else
     fail "revoked token not rejected within ${TOKEN_REVOCATION_TIMEOUT_S}s (last HTTP status ${REVOKED_STATUS}, expected 401 or 403)"
   fi
 else
-  skip "no token value to test"
+  fail "token never authenticated before the revoke, so revocation was not tested"
 fi
 
 # -------------------------------------------------------------------------

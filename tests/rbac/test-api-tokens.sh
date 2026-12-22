@@ -15,6 +15,9 @@ setup_workdir
 TOKEN_NAME="e2e-apitoken-${RUN_ID}"
 TOKEN_REVOCATION_TIMEOUT_S="${TOKEN_REVOCATION_TIMEOUT_S:-15}"
 REVOKED_STATUS=""
+# Set once the token has authenticated. A token that never worked would also be
+# refused after the revoke, so the revocation check fails without it.
+TOKEN_WORKED=false
 
 # wait_until predicate: true once the revoked token is refused. Leaves the last
 # HTTP status in REVOKED_STATUS for the failure message, which is why the check
@@ -54,6 +57,7 @@ if [ -n "${API_TOKEN:-}" ] && [ "$API_TOKEN" != "null" ]; then
     -H "Authorization: Bearer ${API_TOKEN}" \
     "${BASE_URL}/api/v1/repositories" 2>/dev/null) || true
   if [ "$status" -ge 200 ] 2>/dev/null && [ "$status" -lt 300 ] 2>/dev/null; then
+    TOKEN_WORKED=true
     pass
   else
     fail "API token auth returned ${status}"
@@ -91,14 +95,14 @@ else
 fi
 
 begin_test "Revoked token is rejected"
-if [ -n "${API_TOKEN:-}" ] && [ "$API_TOKEN" != "null" ]; then
+if [ "$TOKEN_WORKED" = "true" ]; then
   if wait_until "revoked token to be rejected" "$TOKEN_REVOCATION_TIMEOUT_S" revoked_token_rejected; then
     pass
   else
     fail "revoked token not rejected within ${TOKEN_REVOCATION_TIMEOUT_S}s (last HTTP status ${REVOKED_STATUS}, expected 401 or 403)"
   fi
 else
-  skip "no API token"
+  fail "token never authenticated before the revoke, so revocation was not tested"
 fi
 
 end_suite
