@@ -265,7 +265,7 @@ jobs:
       GHCR_DOCKER_CONFIG: ${{ secrets.GHCR_DOCKER_CONFIG }}
 ```
 
-The release gate blocks the release when a blocking job fails (see [What blocks a release](#what-blocks-a-release)). Candidates and scheduled nightly runs of every `artifact-keeper` release line call `release-gate.yml` at the commit pinned on that repo's `main` branch. A workflow edit merged to `main` here therefore changes their gate jobs only once that pin moves. The advisory S3 lane of the nightly does not wait for the pin: it reads the format batches and runs the format tests from the tip of `main` here. [When a change takes effect](docs/CONTRIBUTING.md#when-a-change-takes-effect) has the details. Inputs must be plain names (`^[A-Za-z0-9._/-]{1,128}$`, no leading `-`) and `backend_digest` a `sha256:` digest; anything else fails `scripts/validate-gate-inputs.sh` before the gate starts.
+The release gate blocks the release when a blocking job fails (see [What blocks a release](#what-blocks-a-release)). Candidates and scheduled nightly runs of every `artifact-keeper` release line call `release-gate.yml` at the commit pinned on that repo's `main` branch. A workflow edit merged to `main` here therefore changes their gate jobs only once that pin moves. The advisory S3 lane of the nightly does not wait for the pin: it reads the format batches and runs the format tests that a batch names from the tip of `main` here. [When a change takes effect](docs/CONTRIBUTING.md#when-a-change-takes-effect) has the details. Inputs must be plain names (`^[A-Za-z0-9._/-]{1,128}$`, no leading `-`) and `backend_digest` a `sha256:` digest; anything else fails `scripts/validate-gate-inputs.sh` before the gate starts.
 
 ## Repository Structure
 
