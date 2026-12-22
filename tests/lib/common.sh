@@ -2248,19 +2248,65 @@ assert_http_status() {
 #   - JSON array:         counts array length
 #   - Object with .items: counts items array length
 #   - Object with .total: uses the total field
+# Any other body (an error object, an HTML error page, nothing) has no count
+# and fails, whatever EXPECTED is: an error must not read as "0 rows".
 assert_count() {
   local json="$1"
   local expected="$2"
   local actual
-  actual=$(echo "$json" | jq '
+  if ! actual=$(jq -e '
     if type == "array" then length
-    elif .items then (.items | length)
-    elif .total != null then .total
-    else 0
+    elif type == "object" and (.items | type) == "array" then (.items | length)
+    elif type == "object" and (.total | type) == "number" then .total
+    else null
     end
-  ')
+  ' <<< "$json" 2>/dev/null); then
+    fail "expected count ${expected}, got a body with no count: ${json:0:200}"
+    return 1
+  fi
   if [ "$actual" != "$expected" ]; then
     fail "expected count ${expected}, got ${actual}"
+    return 1
+  fi
+  return 0
+}
+
+# Prints FILE's sha256, or nothing when it cannot be computed.
+_file_sha256() {
+  if command -v sha256sum > /dev/null 2>&1; then
+    sha256sum < "$1" | awk '{print $1}'
+  else
+    shasum -a 256 < "$1" | awk '{print $1}'
+  fi
+}
+
+# assert_same_bytes EXPECTED_FILE ACTUAL_FILE [LABEL]
+# Succeeds when both files exist and their sha256 digests are equal. Use it
+# after downloading an uploaded fixture: "non-empty" also accepts truncated,
+# corrupted or wrong-version content.
+assert_same_bytes() {
+  local expected_file="$1"
+  local actual_file="$2"
+  local label="${3:-file content}"
+  local file
+  for file in "$expected_file" "$actual_file"; do
+    if [ ! -f "$file" ]; then
+      fail "${label}: cannot compare bytes, missing file '${file}'"
+      return 1
+    fi
+  done
+  local expected_sha actual_sha
+  expected_sha=$(_file_sha256 "$expected_file") || true
+  actual_sha=$(_file_sha256 "$actual_file") || true
+  if [ -z "$expected_sha" ] || [ -z "$actual_sha" ]; then
+    fail "${label}: could not compute sha256 of '${expected_file}' and '${actual_file}'"
+    return 1
+  fi
+  if [ "$actual_sha" != "$expected_sha" ]; then
+    local expected_size actual_size
+    expected_size=$(wc -c < "$expected_file" | tr -d ' ')
+    actual_size=$(wc -c < "$actual_file" | tr -d ' ')
+    fail "${label}: expected sha256 ${expected_sha} (${expected_size} bytes) but got ${actual_sha} (${actual_size} bytes)"
     return 1
   fi
   return 0

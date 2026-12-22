@@ -136,16 +136,8 @@ begin_test "Download VSIX file"
 DL_FILE="${WORK_DIR}/downloaded.vsix"
 if curl -sf -H "$(format_auth_header)" -o "$DL_FILE" \
   "${BASE_URL}/vscode/${REPO_KEY}/extensions/${PUBLISHER}/${EXT_NAME}/${EXT_VERSION}/download"; then
-  # Check for ZIP magic bytes (PK\x03\x04) or file type detection
-  if file "$DL_FILE" | grep -qi "zip\|archive\|data"; then
+  if assert_same_bytes "$VSIX_FILE" "$DL_FILE" "downloaded VSIX"; then
     pass
-  elif xxd "$DL_FILE" 2>/dev/null | head -1 | grep -q "504b 0304"; then
-    pass
-  elif [ -s "$DL_FILE" ]; then
-    # File was downloaded and is non-empty; accept it
-    pass
-  else
-    fail "downloaded file is not a valid ZIP/VSIX"
   fi
 else
   fail "VSIX download failed"

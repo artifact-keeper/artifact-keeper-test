@@ -146,10 +146,11 @@ begin_test "Download crate via API"
 if curl -sf -u "${ADMIN_USER}:${ADMIN_PASS}" \
     -o "${WORK_DIR}/downloaded.crate" \
     "${BASE_URL}/cargo/${REPO_KEY}/api/v1/crates/${CRATE_NAME}/${CRATE_VERSION}/download" 2>/dev/null; then
-  if [ -s "${WORK_DIR}/downloaded.crate" ]; then
+  # cargo keeps the .crate it uploaded under target/package; the subdirectory
+  # depends on the cargo version (tmp-crate/ in newer ones).
+  UPLOADED_CRATE=$(find "${CRATE_DIR}/target/package" -name "${CRATE_NAME}-${CRATE_VERSION}.crate" -type f 2>/dev/null | head -1) || true
+  if assert_same_bytes "$UPLOADED_CRATE" "${WORK_DIR}/downloaded.crate" "downloaded crate"; then
     pass
-  else
-    fail "downloaded crate is empty"
   fi
 else
   fail "crate download returned error"
