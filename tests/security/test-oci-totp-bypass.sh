@@ -64,6 +64,9 @@ fi
 # ---------------------------------------------------------------------------
 
 begin_test "OCI Basic auth works for user without TOTP"
+# Set only when password auth returned 200. The TOTP check below needs it: a 401
+# says nothing about TOTP if the same password was never accepted.
+PASSWORD_BASELINE_OK=false
 BASIC_AUTH=$(printf '%s:%s' "$TEST_USER" "$TEST_PASS" | base64)
 
 # Try the /v2/token endpoint first, then /v2/ directly
@@ -82,6 +85,7 @@ done
 if [ -z "$token_status" ]; then
   skip "no OCI token endpoint found"
 elif [ "$token_status" = "200" ]; then
+  PASSWORD_BASELINE_OK=true
   pass
 elif [ "$token_status" = "401" ]; then
   # Might need scope parameter or different auth flow
@@ -90,6 +94,7 @@ elif [ "$token_status" = "401" ]; then
     -H "Authorization: Basic ${BASIC_AUTH}" \
     "${BASE_URL}/v2/token?service=artifact-keeper&scope=registry:catalog:*" 2>/dev/null) || true
   if [ "$status_with_scope" = "200" ]; then
+    PASSWORD_BASELINE_OK=true
     pass
   else
     skip "OCI auth returned ${token_status} (may require different auth flow)"
@@ -160,6 +165,8 @@ if [ "$status" != "401" ]; then
 elif [ "$TOTP_ENABLED" != "true" ]; then
   # A 401 here has some other cause, for example the user does not exist.
   fail "/v2/token returned 401 but TOTP was never enabled, so TOTP enforcement was not tested"
+elif [ "$PASSWORD_BASELINE_OK" != "true" ]; then
+  require_or_fail "password baseline not established: password auth did not return 200 before TOTP was enabled, so the 401 does not show TOTP enforcement"
 else
   pass
 fi
