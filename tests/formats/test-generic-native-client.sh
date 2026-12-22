@@ -2,7 +2,7 @@
 # test-generic-native-client.sh - Generic format native HTTP smoke test
 #
 # The generic format has no format-native wire protocol like PyPI or NPM
-# do. There is no `/generic/{key}/{path}` route in the backend. Real
+# do. Its only format mount, `/general/{key}/{path}`, is download-only. Real
 # consumers of a generic repository hit the management/upload API
 # directly with curl and HTTP Basic auth, which is what this test
 # exercises:
