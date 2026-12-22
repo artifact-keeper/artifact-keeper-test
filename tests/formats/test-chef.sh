@@ -106,28 +106,20 @@ fi
 # Download and verify cookbook
 # -----------------------------------------------------------------------
 begin_test "Download and verify cookbook"
+# versions/{version} is the JSON version document; the tarball is one level
+# below it, at /download.
 dl_file="$WORK_DIR/downloaded-cookbook.tar.gz"
-dl_status=$(curl -sf -o "$dl_file" -w '%{http_code}' \
+dl_url="${BASE_URL}/chef/${REPO_KEY}/api/v1/cookbooks/${COOKBOOK_NAME}/versions/${COOKBOOK_VERSION}/download"
+dl_status=$(curl -s -o "$dl_file" -w '%{http_code}' \
   -H "$(format_auth_header)" \
-  "${BASE_URL}/chef/${REPO_KEY}/api/v1/cookbooks/${COOKBOOK_NAME}/versions/${COOKBOOK_VERSION}" 2>/dev/null) || true
+  "$dl_url" 2>/dev/null) || true
 
-if [ "$dl_status" = "200" ] && [ -s "$dl_file" ]; then
-  pass
+if [ "$dl_status" != "200" ]; then
+  fail "cookbook download returned ${dl_status}, expected 200: GET ${dl_url}"
+elif ! cmp -s "$CB_TARBALL" "$dl_file"; then
+  fail "downloaded cookbook differs from the uploaded tarball: GET ${dl_url}"
 else
-  # Try management API
-  if curl -sf -H "$(auth_header)" \
-      -o "$dl_file" \
-      "${BASE_URL}/api/v1/repositories/${REPO_KEY}/artifacts/${COOKBOOK_NAME}/${COOKBOOK_VERSION}/${COOKBOOK_NAME}-${COOKBOOK_VERSION}.tar.gz"; then
-    if [ -s "$dl_file" ]; then
-      pass
-    else
-      fail "downloaded file is empty"
-    fi
-  elif [ "$dl_status" = "404" ] || [ "$dl_status" = "405" ]; then
-    skip "download endpoint not available for this format (status: ${dl_status})"
-  else
-    fail "download failed (status: ${dl_status})"
-  fi
+  pass
 fi
 
 # -----------------------------------------------------------------------
