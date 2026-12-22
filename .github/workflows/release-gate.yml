@@ -2035,10 +2035,11 @@ jobs:
       - name: Wait for Dependency-Track bootstrap and extract API key
         # The DTrack subsuite asserts on real BOM upload + findings sync.
         # values-test-full.yaml enables DTrack (#200); the chart's
-        # bootstrap init container performs the admin force-password-
-        # change + team API key provisioning and writes the key to
-        # /shared/dtrack-api-key on the backend pod. We extract via
-        # `kubectl exec` and export the env vars the suite reads at
+        # dtrack-init Job performs the admin force-password-change +
+        # team API key provisioning and writes the key to
+        # dtrack-api-key on the shared-config volume, which the backend
+        # pod mounts read-only at /shared. We extract via `kubectl exec`
+        # and export the env vars the suite reads at
         # tests/security/test-dependencytrack-integration.sh:31.
         run: |
           set -uo pipefail
@@ -2055,12 +2056,15 @@ jobs:
           kubectl -n "${NS}" wait --for=condition=Available \
             deployment/artifact-keeper-dtrack --timeout=60s || true
 
-          # Step 2: wait for the bootstrap init container to write the
-          # API key. The dtrack-init ConfigMap script (rendered by
-          # artifact-keeper-iac dtrack-deployment.yaml lines 189-244)
-          # writes /shared/dtrack-api-key on the backend pod once the
-          # admin login + team-key flow succeeds. Poll up to 3 minutes
-          # for the file to appear.
+          # Step 2: wait for the dtrack-init Job (artifact-keeper-iac
+          # templates/dtrack-deployment.yaml) to write the API key once
+          # its admin login + team-key flow succeeds. Poll up to 3
+          # minutes for the file to appear.
+          #
+          # Run cat directly: the backend image ships no shell, so
+          # `sh -c` cannot run there (#1096). Keep the stderr of the last
+          # attempt, because it is what tells a missing file from a
+          # permission problem or a failed exec.
           BACKEND_POD=$(kubectl -n "${NS}" get pods \
             -l app.kubernetes.io/component=backend \
             -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
@@ -2071,18 +2075,29 @@ jobs:
 
           echo "Polling backend pod ${BACKEND_POD} for /shared/dtrack-api-key..."
           API_KEY=""
+          READ_ERR=$(mktemp)
           for _ in $(seq 1 36); do
-            API_KEY=$(kubectl -n "${NS}" exec "${BACKEND_POD}" -c backend -- \
-                       sh -c 'cat /shared/dtrack-api-key 2>/dev/null' \
-                     2>/dev/null | tr -d '\n[:space:]' || true)
-            if [ -n "${API_KEY}" ]; then
-              echo "DTrack API key acquired (length=${#API_KEY})"
-              break
+            if API_KEY=$(kubectl -n "${NS}" exec "${BACKEND_POD}" -c backend -- \
+                           cat /shared/dtrack-api-key 2>"${READ_ERR}" \
+                         | tr -d '[:space:]'); then
+              if [ -n "${API_KEY}" ]; then
+                echo "DTrack API key acquired (length=${#API_KEY})"
+                break
+              fi
+              echo "read succeeded but /shared/dtrack-api-key is empty" >>"${READ_ERR}"
+            else
+              # A failed read can leave partial output; never use it.
+              API_KEY=""
             fi
             sleep 5
           done
 
           if [ -z "${API_KEY}" ]; then
+            echo "Last error reading /shared/dtrack-api-key from ${BACKEND_POD}:"
+            sed 's/^/  /' "${READ_ERR}"
+            echo "Owner and mode of the files in /shared:"
+            kubectl -n "${NS}" exec "${BACKEND_POD}" -c backend -- \
+              ls -lan /shared 2>&1 | sed 's/^/  /' || true
             echo "::warning::DTrack API key not provisioned within 180s; suite will skip DTrack subsuite."
             exit 0
           fi
