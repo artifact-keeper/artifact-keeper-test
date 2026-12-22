@@ -9,8 +9,7 @@
 # constructed here and must fail. The selection cases run against the real
 # release-gate.yml, and the required lists are compared with the full-run
 # predicate in that file, so adding a required suite to one and not the other
-# turns this red. No cluster; about a second. No network either, except that a
-# shallow clone (CI) fetches the one pinned commit the retired-job cases read.
+# turns this red. No network, no cluster; about a second.
 #
 # Usage: bash scripts/selftest-gate-subset-verdict.sh
 set -uo pipefail
@@ -134,12 +133,25 @@ v_case 2 "NEEDS_JSON is not JSON"                          'dtf-gate/core' false
 # run. Delete this section with the RETIRED_* entries in the two scripts.
 echo "a retired job id: security-grype-scan-completes"
 RETIRED=security-grype-scan-completes
-PIN=8ba1b2efd4fdf9b52cae9adaa3c981b5f606cb2f # a gate commit that still has the job
 PINNED_WF="$WORK/pinned-release-gate.yml"
-git -C "$ROOT" cat-file -e "${PIN}^{commit}" 2>/dev/null \
-  || git -C "$ROOT" fetch --quiet --no-tags --depth 1 origin "$PIN" \
-  || fail "commit ${PIN:0:7} is not in this clone and could not be fetched"
-git -C "$ROOT" show "${PIN}:.github/workflows/release-gate.yml" > "$PINNED_WF" || fail "could not read release-gate.yml at ${PIN:0:7}"
+# The parts of a workflow pinned before the removal that matter here: the
+# retired job as it is at 8ba1b2e (advisory, its own if:) and a dtf-gate group,
+# without which gate-selection.sh refuses the file.
+cat > "$PINNED_WF" <<'YML'
+on: workflow_call
+jobs:
+  security-grype-scan-completes:
+    needs: deploy
+    continue-on-error: true
+    if: (inputs.test_suite == 'all' || inputs.test_suite == 'security') && (inputs.only_jobs == '' || contains(format(' {0} ', inputs.only_jobs), ' security-grype-scan-completes '))
+    runs-on: x
+  dtf-gate:
+    runs-on: x
+    strategy:
+      matrix:
+        include:
+          - group: core
+YML
 
 grep -q "^  ${RETIRED}:" "$WF" && fail "release-gate.yml has the job ${RETIRED}, so it is not retired"
 sel_case 0 true true "the retired id: accepted, needs the cluster" GATE_ONLY_JOBS="$RETIRED"
@@ -152,22 +164,17 @@ if grep -q "^::notice .*${RETIRED}.*retired.*security-tests" "$WORK/s.log"; then
   pass "the selection prints a notice that names security-tests"
 else fail "the selection prints no notice that names security-tests"; fi
 
-# Under the pinned workflow: its own collect-results needs, all skipped but the
-# jobs a rerun of the retired one starts. The job is advisory there, so its
-# result is reported and never judged, as before it was retired.
-pinned_needs() { # [job=result ...]
-  awk '/^  collect-results:/{on=1} on && /^    needs:/{print; exit}' "$PINNED_WF" | sed -E 's/^ *needs: *\[//; s/\].*//' | tr -d ' ' | tr ',' '\n' \
-    | { sed 's/$/=skipped/'; printf '%s\n' "$@"; } \
-    | jq -Rn '[inputs | split("=") | {key: .[0], value: {result: .[1], outputs: {}}}] | from_entries'
-}
+# Under the pinned workflow, collect-results needs the job, so NEEDS_JSON has
+# it. The job is advisory there: its result is reported and never judged, as
+# before it was retired.
 if awk -v j="  ${RETIRED}:" '$0 == j {on=1; next} on && /^  [a-z]/{exit} on && /^    if:/' "$PINNED_WF" | grep -qF "' ${RETIRED} '"; then
   pass "pinned workflow: the job's own if: matches the token, so it runs"
 else fail "pinned workflow: the job does not select itself by ${RETIRED}"; fi
 # shellcheck disable=SC2086
-v_case 0 "pinned workflow: the retired job ran and passed" "$RETIRED" true "$(pinned_needs $CL $RETIRED=success)"
+v_case 0 "pinned workflow: the retired job ran and passed" "$RETIRED" true "$(needs skipped $CL $RETIRED=success)"
 # shellcheck disable=SC2086
-v_case 0 "pinned workflow: the retired job is red, advisory as before" "$RETIRED" true "$(pinned_needs $CL $RETIRED=failure)"
-v_case 1 "pinned workflow: the deploy for it failed" "$RETIRED" true "$(pinned_needs version-set-integrity=success clean-install-smoke=success deploy=failure)"
+v_case 0 "pinned workflow: the retired job is red, advisory as before" "$RETIRED" true "$(needs skipped $CL $RETIRED=failure)"
+v_case 1 "pinned workflow: the deploy for it failed" "$RETIRED" true "$(needs skipped version-set-integrity=success clean-install-smoke=success deploy=failure)"
 
 # Under a workflow without the job.
 # shellcheck disable=SC2086
