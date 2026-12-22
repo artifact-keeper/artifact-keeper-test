@@ -92,57 +92,45 @@ begin_test "Download module"
 dl_file="$WORK_DIR/downloaded-module.tar.gz"
 dl_headers="$WORK_DIR/download-headers.txt"
 
-# The Terraform registry protocol returns 204 with X-Terraform-Get header
-# pointing to the archive URL. We need to follow that header.
+# The Terraform registry protocol answers 204 with an X-Terraform-Get header
+# naming the archive URL. The module is downloadable only if that URL serves it.
+dl_url="${BASE_URL}/terraform/${REPO_KEY}/v1/modules/${MODULE_NAMESPACE}/${MODULE_NAME}/${MODULE_PROVIDER}/${MODULE_VERSION}/download"
 dl_status=$(curl -s -D "$dl_headers" -o "$dl_file" -w '%{http_code}' \
   -H "$(format_auth_header)" \
-  "${BASE_URL}/terraform/${REPO_KEY}/v1/modules/${MODULE_NAMESPACE}/${MODULE_NAME}/${MODULE_PROVIDER}/${MODULE_VERSION}/download" 2>/dev/null) || true
+  "$dl_url" 2>/dev/null) || true
 
 if [ "$dl_status" = "204" ]; then
-  # Extract X-Terraform-Get header and follow it to download the archive
-  archive_path=$(grep -i 'X-Terraform-Get' "$dl_headers" | sed 's/^[^:]*: *//' | tr -d '\r\n')
-  if [ -n "$archive_path" ]; then
-    dl_status=$(curl -sf -o "$dl_file" -w '%{http_code}' \
+  archive_url=$(sed -n 's/^[Xx]-[Tt]erraform-[Gg]et: *//p' "$dl_headers" | tr -d '\r\n') || true
+  # A root-relative location resolves against the server origin.
+  case "$archive_url" in
+    /*) archive_url="${BASE_URL}${archive_url}" ;;
+  esac
+  if [ -z "$archive_url" ]; then
+    fail "module download returned 204 without an X-Terraform-Get header: GET ${dl_url}"
+  else
+    dl_status=$(curl -s -o "$dl_file" -w '%{http_code}' \
       -H "$(format_auth_header)" \
-      "${BASE_URL}${archive_path}" 2>/dev/null) || true
+      "$archive_url" 2>/dev/null) || true
     if [ "$dl_status" = "200" ]; then
       pass
     else
-      pass  # 204 with X-Terraform-Get header is valid protocol behavior
+      fail "module archive returned ${dl_status}, expected 200: GET ${archive_url} (from X-Terraform-Get)"
     fi
-  else
-    pass  # 204 response is valid per Terraform registry protocol
   fi
 elif [ "$dl_status" = "200" ]; then
   pass
 else
-  # Some implementations return a redirect with the download URL
-  dl_status=$(curl -sf -L -o "$dl_file" -w '%{http_code}' \
-    -H "$(format_auth_header)" \
-    "${BASE_URL}/terraform/${REPO_KEY}/v1/modules/${MODULE_NAMESPACE}/${MODULE_NAME}/${MODULE_PROVIDER}/${MODULE_VERSION}/download" 2>/dev/null) || true
-  if [ "$dl_status" = "200" ]; then
-    pass
-  elif [ "$dl_status" = "404" ] || [ "$dl_status" = "405" ]; then
-    skip "download endpoint not available for this format (status: ${dl_status})"
-  else
-    fail "module download returned ${dl_status}, expected 200 or 204"
-  fi
+  fail "module download returned ${dl_status}, expected 200 or 204: GET ${dl_url}"
 fi
 
 # -----------------------------------------------------------------------
 # Verify downloaded archive contents
 # -----------------------------------------------------------------------
 begin_test "Verify downloaded module contents"
-if [ -f "$dl_file" ] && [ -s "$dl_file" ] && tar tzf "$dl_file" 2>/dev/null | grep -q "main.tf"; then
+if tar tzf "$dl_file" 2>/dev/null | grep -q "main.tf"; then
   pass
 else
-  # If the archive endpoint is not available, fall back to verifying
-  # the original upload archive has the correct structure
-  if tar tzf "$MODULE_ARCHIVE" 2>/dev/null | grep -q "main.tf"; then
-    pass  # Upload archive is valid; download may use registry protocol (204 + header)
-  else
-    fail "downloaded archive does not contain main.tf"
-  fi
+  fail "downloaded archive does not contain main.tf"
 fi
 
 # -----------------------------------------------------------------------
