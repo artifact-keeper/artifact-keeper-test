@@ -53,3 +53,43 @@ slipped in.
 See `CLAUDE.md` for the test script contract (sourcing `tests/lib/common.sh`,
 RUN_ID hygiene, JUnit output, exit code semantics). This file documents the
 workflow-level conventions; that one documents the test-level ones.
+
+## Where a test goes and what makes it block
+
+The facts below come from `.github/workflows/release-gate.yml`. A blocking job fails the release; an advisory job is reported and never does.
+
+| You add | When it runs | Blocks |
+|---|---|---|
+| `test-*.sh` under `tests/admin`, `auth`, `compatibility`, `lifecycle`, `platform`, `promotion`, `pullthrough`, `rbac`, `repos`, `search`, `security` or `webhooks` | As soon as it is merged: `scripts/run-suite.sh` discovers it | Yes. `security/test-scan-completes.sh` is the exception (advisory) |
+| `test-*.sh` under `tests/stress` | As soon as it is merged | No |
+| `test-*.sh` directly inside `tests/resilience/crash`, `restart`, `network`, `storage` or `data` | As soon as it is merged | Yes, except `storage` |
+| `tests/formats/test-*.sh` named in a `format-tests` batch | In `format-tests` | Yes |
+| `tests/formats/test-*.sh` not named in a batch | In `format-tests-audit`, unless listed in `tests/formats/audit-excluded.txt` | No |
+| A script in `tests/release-gate` | Only when a job step names it | As that job does |
+| A DTF tier named in a `tiers:` group of `dtf-gate` | In `dtf-gate` | Yes |
+| A DTF tier named in a `tiers:` group of `dtf-advisory` | In `dtf-advisory` | No |
+| A DTF tier named in neither | In no release gate run | No |
+| Anything in `tests/api`, `tests/mesh` or `tests/scenarios` | No job runs it | No |
+
+A script placed directly in `tests/resilience/`, or in a new category directory, is run by no job. A new suite directory under `tests/` needs a job. The mesh DTF tiers are listed in `nightly-mesh.yml`, which no schedule or caller runs.
+
+Check where a script or tier is registered:
+
+```bash
+grep -n 'test-npm.sh' .github/workflows/release-gate.yml   # a format script
+grep -nE '^ +tiers:.* smoke( |$)' .github/workflows/release-gate.yml   # a tier
+```
+
+### Which test tree a gate run uses
+
+Each job checks out this repository and then runs `scripts/switch-tests-ref.sh`, which reads the candidate's version. If a `release/X.Y.x` branch matching that version exists here, the job runs the tests from that branch. Otherwise it runs them from `main`. A `tests_sha` input pins the tree to one commit on the chosen branch.
+
+Only the working tree switches. The workflow file, including its format batches and tier groups, stays the one that was called. A script or tier it names that the release branch lacks is reported as NOT ON THIS LINE and skipped. A test that a maintenance release needs must be on that release branch.
+
+### When a change takes effect
+
+The `artifact-keeper` repo pins `release-gate.yml` by commit SHA. The jobs check out the test tree separately.
+
+- An edit to an existing test script or DTF tier takes effect on the next run that checks out the branch holding it (a run with `tests_sha` stays on that commit).
+- An edit to `release-gate.yml` takes effect only after the pin in `artifact-keeper` is bumped. This includes naming a format script in a batch and naming a tier in a group.
+- A format script newly named in a batch on `main` is dropped from the audit lane at once, because that lane reads the batch list from the checked-out tree. Until the pin is bumped, the script runs in neither job.
