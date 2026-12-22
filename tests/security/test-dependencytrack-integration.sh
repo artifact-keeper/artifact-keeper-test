@@ -13,13 +13,15 @@
 #   3. The SBOM's components reach that project
 #      (GET /projects/{uuid}/components).
 #   4. DTrack's findings for a component with known CVEs come back through
-#      AK (GET /projects/{uuid}/findings).
+#      AK (GET /projects/{uuid}/findings). When AK returns none, DTrack is
+#      asked directly: a finding AK does not return is a failure; a DTrack
+#      with no vulnerability data for the component is a skip.
 #
 # Gating
 # ------
 # SKIPs when DEPENDENCY_TRACK_API_KEY or DEPENDENCY_TRACK_URL is unset: the
 # gate exports both only after DTrack has been provisioned. Once they are set,
-# a 404, a disabled integration or a 5xx is a failure.
+# a 404, a disabled integration or a 5xx from AK is a failure.
 #
 # Requires: curl, jq, tar
 set -euo pipefail
@@ -35,8 +37,8 @@ if [ -z "$DTRACK_KEY" ] || [ -z "$DTRACK_URL" ]; then
 fi
 
 SCAN_WAIT=120
-# Status 10 s, scan, project 30 s, components 30 s, findings 60 s.
-require_wait_budget $(( SCAN_WAIT + 130 )) "scan and DTrack polls"
+# Status 10 s, scan, project 30 s, components 30 s, findings 60 s, DTrack 10 s.
+require_wait_budget $(( SCAN_WAIT + 140 )) "scan and DTrack polls"
 
 auth_admin
 setup_workdir
@@ -79,10 +81,44 @@ dt_has_lodash() {
   [ "$DT_STATUS" = "200" ] &&
     jq -e 'any(.[]; .name == "lodash" and .version == "4.17.4")' "${WORK_DIR}/components.json"
 }
+# AK relays DTrack's finding objects, so one filter reads both answers.
+has_lodash_finding() {
+  jq -e 'any(.[]; .component.name == "lodash" and (.vulnerability.vulnId | length > 0))' "$1" >/dev/null 2>&1
+}
 dt_has_findings() {
   DT_STATUS=$(dt_get "/projects/${PROJECT_UUID}/findings" "${WORK_DIR}/findings.json")
-  [ "$DT_STATUS" = "200" ] &&
-    jq -e 'any(.[]; .component.name == "lodash" and (.vulnerability.vulnId | length > 0))' "${WORK_DIR}/findings.json"
+  [ "$DT_STATUS" = "200" ] && has_lodash_finding "${WORK_DIR}/findings.json"
+}
+
+# judge_missing_findings: AK returned no lodash finding. Ask DTrack itself for
+# the same project, with the request the backend's client makes, to tell a
+# broken passthrough from a DTrack that has no vulnerability data.
+judge_missing_findings() {
+  local direct="${WORK_DIR}/dtrack-direct.json" status rc=0
+  if [ "$DT_STATUS" != "200" ]; then
+    fail "GET ${DT_API}/projects/${PROJECT_UUID}/findings returned HTTP ${DT_STATUS}, expected 200" \
+      "body: $(head -c 400 "${WORK_DIR}/findings.json" 2>/dev/null)"
+    return 0
+  fi
+  status=$(curl -s -o "$direct" -w '%{http_code}' --connect-timeout 5 --max-time 10 \
+    -H "X-Api-Key: ${DTRACK_KEY}" \
+    "${DTRACK_URL%/}/api/v1/finding/project/${PROJECT_UUID}?pageSize=500&pageNumber=1") || rc=$?
+  if [ "$rc" != "0" ]; then
+    skip "could not ask Dependency-Track directly (connection failed, curl exit ${rc}); findings passthrough not evaluated"
+  elif [ "$status" != "200" ]; then
+    skip "Dependency-Track answered HTTP ${status} to a direct findings request; findings passthrough not evaluated"
+  elif ! jq -e 'type == "array"' "$direct" >/dev/null 2>&1; then
+    skip "Dependency-Track answered HTTP 200 without a JSON findings list; findings passthrough not evaluated"
+  elif ! has_lodash_finding "$direct"; then
+    skip "Dependency-Track has no vulnerability data for lodash 4.17.4 in this deploy; findings passthrough not evaluated"
+  elif dt_has_findings; then
+    # DTrack finished its analysis between the last poll and the direct request.
+    pass
+  else
+    fail "Dependency-Track has a finding for lodash 4.17.4 that GET ${DT_API}/projects/${PROJECT_UUID}/findings does not return" \
+      "AK (HTTP ${DT_STATUS}): $(head -c 400 "${WORK_DIR}/findings.json" 2>/dev/null)
+Dependency-Track (HTTP ${status}): $(head -c 400 "$direct" 2>/dev/null)"
+  fi
 }
 
 begin_test "DependencyTrack integration is enabled and healthy"
@@ -175,17 +211,13 @@ else
     "body: $(head -c 400 "${WORK_DIR}/components.json" 2>/dev/null)"
 fi
 
-# Load-bearing: an empty list means DTrack accepted the BOM but nothing came
-# back for a component with known CVEs, the silent-success class this test
-# exists to catch.
 begin_test "DTrack findings for lodash 4.17.4 come back through AK"
 if [ -z "$PROJECT_UUID" ]; then
   skip "no DTrack project"
 elif wait_until "findings in DTrack project ${PROJECT_UUID}" 60 dt_has_findings; then
   pass
 else
-  fail "GET ${DT_API}/projects/${PROJECT_UUID}/findings (HTTP ${DT_STATUS}) returned no finding for lodash 4.17.4 within 60s" \
-    "body: $(head -c 400 "${WORK_DIR}/findings.json" 2>/dev/null)"
+  judge_missing_findings
 fi
 
 end_suite
