@@ -12,9 +12,10 @@
 #
 # --filter  <pattern>      keep only scripts whose path contains <pattern>.
 # --exclude <pat[,pat...]> drop scripts whose path contains ANY comma-separated
-#                          substring. Used by the release gate to carve a single
-#                          known-flaky script (e.g. a waivered Grype scan) out of
-#                          an otherwise-blocking suite so the rest can hard-gate.
+#                          substring. The release gate's format-tests-audit job
+#                          uses it to leave out the format scripts that a
+#                          blocking batch already runs and the ones listed in
+#                          tests/formats/audit-excluded.txt.
 #
 # Environment variables:
 #   TEST_TIMEOUT  - Per-test timeout in seconds (default: 120; scenario

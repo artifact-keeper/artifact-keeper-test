@@ -2993,8 +2993,9 @@ jobs:
       # It cost a release. On v1.7.2-rc.1 the `restart` leg scaled the backend
       # to zero at 14:47:47.6495Z; the `crash` leg's artifact list failed at
       # 14:47:47.7636Z -- 114 ms into a 10.1 s outage it did not cause. `crash`
-      # is on the blocking predicate and `restart` carries a waiver, so the
-      # bystander failed the gate while the cause reported success.
+      # blocked and `restart` carried a waiver at the time, so the bystander
+      # failed the gate while the cause reported success. Every leg blocks now,
+      # and an overlap would still fail a leg for an outage it did not cause.
       #
       # The offset is pure runner jitter (measured +23.0s / -9.6s / +0.1s across
       # three runs of the same candidate), so this recurs roughly 1 run in 3-5
@@ -4979,7 +4980,7 @@ jobs:
         run: |
           echo "::error::Release gate FAILED - one or more required test suites did not pass"
           echo "Review the workflow summary above for details"
-          echo "Note: stress-tests, format-tests-audit, and cli-smoke are non-blocking (named waivers or rationale on those jobs); their outcomes are shown in the summary but do not gate the release"
+          echo "Note: cli-smoke, format-tests-audit, stress-tests and dtf-advisory are non-blocking (named waivers or rationale on those jobs); their outcomes are shown in the summary but do not gate the release"
           exit 1
 
       # The subset verdict (scripts/gate-subset-verdict.sh): every selected
