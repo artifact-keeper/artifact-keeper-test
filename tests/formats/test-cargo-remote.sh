@@ -45,13 +45,25 @@ upstream_reachable() {
       "${UPSTREAM_URL}/api/v1/crates/${TEST_CRATE}/${TEST_CRATE_VERSION}/download" 2>/dev/null
 }
 
+# upstream_down MSG: this script has shown that crates.io does not answer. In
+# the release gate that is an infra failure, because a lane that evaluated
+# nothing must not go green. Elsewhere it is a visible skip.
+upstream_down() {
+  local msg="environment problem, upstream unreachable: $1"
+  if [ "${RELEASE_GATE:-0}" = "1" ]; then
+    infra_fail "$msg"
+  else
+    skip "$msg"
+  fi
+}
+
 # fail_unless_upstream_down MSG: the proxied request failed. That is a product
 # failure unless the upstream has gone away since the check below.
 fail_unless_upstream_down() {
   if upstream_reachable; then
     fail "$1"
   else
-    skip "upstream unreachable (environment problem): crates.io stopped answering during the run"
+    upstream_down "crates.io stopped answering during the run"
   fi
 }
 
@@ -61,7 +73,7 @@ if upstream_reachable; then
   pass
 else
   UPSTREAM_REACHABLE=false
-  skip "crates.io unreachable from test environment"
+  upstream_down "crates.io does not answer from the test environment"
 fi
 
 # -------------------------------------------------------------------------
