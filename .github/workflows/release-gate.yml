@@ -4379,7 +4379,9 @@ jobs:
   #              plus the org DB mirror; once it holds green across a
   #              few releases, promote it into the required matrix.
   #     owner:   release-engineering
-  #     expires: 2027-03-15. Exit: promote into the required matrix once it holds
+  #     expires: 2027-03-15. Exit: promote into the required matrix (with the
+  #              adapter env it needs: the adapter image, DB repository and DB
+  #              credentials, which dtf-gate does not set today) once it holds
   #              green across a few releases.
   #   heavy-topology (migration, native-client, format-conformance,
   #                   mcp-registry):
@@ -4402,8 +4404,11 @@ jobs:
   #              statement about the candidate. inline-scan-hosted-gate-2954
   #              needs no network and is required (regressions-data).
   #     owner:   release-engineering
-  #     expires: 2027-03-15. Exit: promote into dtf-gate after two consecutive green
-  #              candidates on every active line, or re-justify in a PR.
+  #     expires: 2027-03-15. Exit: promote into dtf-gate (with the adapter env
+  #              it needs: the adapter image, DB repository and DB
+  #              credentials, which dtf-gate does not set today) after two
+  #              consecutive green candidates on every active line, or
+  #              re-justify in a PR.
   #   external-clients (signing, age-gate-repo-admin):
   #     reason:  signing installs alpine-sdk from the Alpine CDN inside its
   #              apk client; age-gate-repo-admin proxies is-odd from
@@ -4425,15 +4430,21 @@ jobs:
   #              adapter image, not the backend. Green on main with the
   #              published adapter :1.
   #     owner:   release-engineering
-  #     expires: 2027-03-15. Exit: promote into dtf-gate after two consecutive green
-  #              candidates on every active line, or re-justify in a PR.
+  #     expires: 2027-03-15. Exit: promote into dtf-gate (with the adapter env
+  #              it needs: the adapter image, DB repository and DB
+  #              credentials, which dtf-gate does not set today) after two
+  #              consecutive green candidates on every active line, or
+  #              re-justify in a PR.
   #   scanner-adapter-1.12.0 (image-scan-adapter-resubmit):
   #     reason:  the scanner-adapter sidecar downloads the Trivy DB from
   #              ghcr on its first scan, like supply-chain. Green on main
   #              with the published adapter :1.
   #     owner:   release-engineering
-  #     expires: 2027-03-15. Exit: promote into dtf-gate after two consecutive green
-  #              candidates on every active line, or re-justify in a PR.
+  #     expires: 2027-03-15. Exit: promote into dtf-gate (with the adapter env
+  #              it needs: the adapter image, DB repository and DB
+  #              credentials, which dtf-gate does not set today) after two
+  #              consecutive green candidates on every active line, or
+  #              re-justify in a PR.
   #   scanner-adapter-features-1.12.0 (scanner-adapter-on-demand,
   #     scanner-adapter-cache-partition, scanner-adapter-max-image-size,
   #     scanner-adapter-fair-queue):
@@ -4445,7 +4456,10 @@ jobs:
   #              backend_tag), not the published :1. New in 1.12.0; promote
   #              it after it holds green on two candidates.
   #     owner:   release-engineering
-  #     expires: 2027-03-15. Exit: promote after it holds green on two candidates.
+  #     expires: 2027-03-15. Exit: promote into dtf-gate (with the adapter env
+  #              it needs: the adapter image, DB repository and DB
+  #              credentials, which dtf-gate does not set today) after it
+  #              holds green on two candidates.
   #   sbom-license-trivy-1.12.4 (sbom-license-expression-trivy):
   #     reason:  scanners.trivy, so the adapter downloads the Trivy DB from
   #              ghcr, like scan-grading-trivy-1.12.3 below; it cannot run
@@ -4480,6 +4494,32 @@ jobs:
   #     expires: 2027-02-01 — on/after this date either promote the leg
   #              into dtf-gate (with the adapter env it needs) or
   #              re-justify the waiver in a PR.
+  #   lifecycle-1.13.0-lc3-pending (lifecycle-oci-held-child,
+  #     gradle-delete-stored-metadata):
+  #     reason:  advisory until the backend PR merges (artifact-keeper#6588,
+  #              #6333).
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: once the backend PR merges, move both tiers
+  #              to dtf-gate's fixes-1.13.0-robustness.
+  #   tls-pqc-1.13.0 (tls-pqc-provider):
+  #     reason:  advisory by design: it records the native-tls groups, which
+  #              follow the linked OpenSSL rather than the backend's settings.
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote into dtf-gate after two consecutive
+  #              green candidates on every active line, or re-justify in a PR.
+  #   conda-scale-1.13.0 (conda-client-acceptance, conda-package-http):
+  #     reason:  the Range cases of conda-package-http are red on main until
+  #              the backend fix merges (artifact-keeper#4183).
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote into dtf-gate after two consecutive
+  #              green candidates on every active line, or re-justify in a PR.
+  #   conda-fleet-1.13.0 (conda-fleet-3k):
+  #     reason:  the #4189 perf gate; advisory until artifact-keeper#6607
+  #              makes the fleet succeed.
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote into dtf-gate once
+  #              artifact-keeper#6607 makes the fleet succeed and three gate
+  #              runs are green.
   #
   # INFRA vs product FAIL (artifact-keeper-test#378). Job-level
   # continue-on-error cannot see exit codes, so on its own it showed a
