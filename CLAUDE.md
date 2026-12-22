@@ -6,11 +6,15 @@ This is the release-gate test infrastructure for Artifact Keeper. It contains E2
 
 ## Repository Structure
 
-- `tests/` - Test scripts organized by suite (formats, stress, resilience, mesh, security, compatibility)
+- `tests/` - Test scripts organized by suite: `admin`, `api`, `auth`, `compatibility`, `formats`, `lifecycle`, `mesh`, `platform`, `promotion`, `proto`, `pullthrough`, `rbac`, `release-gate`, `repos`, `resilience`, `scenarios`, `search`, `security`, `stress`, `webhooks`
 - `tests/lib/` - Shared shell helpers (auth, assertions, JUnit output)
+- `tests/fixtures/` - Test fixtures
+- `deploy-test/` - Deployment Test Framework: Docker Compose tiers, profiles and harness
 - `helm/` - Thin Helm value overlays referencing the chart in artifact-keeper-iac
-- `scripts/` - Namespace lifecycle (create, teardown, run-suite orchestrator)
+- `scripts/` - Namespace lifecycle (create, teardown, run-suite orchestrator) and gate helpers
 - `.github/workflows/` - Release coordinator and reusable test workflows
+
+Adding a test file is not always enough to make it run or block. Read [Where a test goes and what makes it block](docs/CONTRIBUTING.md#where-a-test-goes-and-what-makes-it-block) first.
 
 ## Running Tests Locally
 

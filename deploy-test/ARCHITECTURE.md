@@ -30,8 +30,8 @@ DTF is **not**:
 There are two worlds, and most of the confusion is the boundary between them.
 
 ### World 1 — the local rig (never ships, never pushed)
-`artifact-keeper-redteam/` on the build host. A private forge where things are built and
-proven, and **where this framework currently lives, unpushed, behind the release freeze.**
+`artifact-keeper-redteam/` on the build host. A private forge where oracles are built and
+proven. The framework itself lives in `artifact-keeper-test/deploy-test/`.
 
 ```
 artifact-keeper-redteam/
@@ -75,7 +75,7 @@ github.com/artifact-keeper/
 
 ## 3. How it works — the contract
 
-One entrypoint, identical locally and (eventually) in CI:
+One entrypoint, identical locally and in CI (`harness/run-tiers.sh` drives it for a group of tiers):
 
 ```
 harness/run.sh <tier|all>  [--backend-image IMG] [--keep] [--slot N]
@@ -120,7 +120,11 @@ rate-limit DoS classes were untested). Overlays ADD services and/or PATCH
 
 ---
 
-## 4. The tiers (coverage) — see `matrix.md` for the full table
+## 4. The tiers (coverage): see `matrix.md` for the full table
+
+The table below describes the first tiers only; `ls harness/tiers` lists all of them.
+Of these, `migration`, `native-client`, `supply-chain` and `signing` run in `dtf-advisory`
+and do not block a release. The others are in `dtf-gate` and do.
 
 | Tier | Profile-set | Escaped class it catches | Discriminating red |
 |---|---|---|---|
@@ -147,7 +151,7 @@ verification (apt/dnf/apk/helm), not WASM plugin signing.
 > about trust. `signing` turns verification ON for the same clients. When first written it
 > surfaced three real defects (rpm/apk/helm) that were pinned KNOWN-RED; the backend fixes
 > (#2645/#2679, #2634/#2677, #2640/#2680) have since merged, the pins are gone, and the
-> tier is the standing regression gate for those fixes. One pin remains: the apk
+> tier is the standing regression check for those fixes. One pin remains: the apk
 > end-to-end verify (C4) — the `.SIGN.RSA` digest/framing is still not apk-verifiable.
 
 ---
@@ -165,6 +169,8 @@ verification (apt/dnf/apk/helm), not WASM plugin signing.
 4. **Never** silently `skip` a capability the profile provisions (`require_cmd`/`skip_suite`
    hard-fail under `RELEASE_GATE=1` — that is by design).
 5. Add a row to `matrix.md`.
+6. Name the tier in a `tiers:` group of `dtf-gate` (blocks) or `dtf-advisory` (does not) in
+   `.github/workflows/release-gate.yml`. A tier in no group runs in no release gate run.
 
 > **Concurrency note:** when several tiers are built in parallel, keep each to its own new
 > files and reconcile `matrix.md` / `run.sh` in a single pass — parallel edits to those
@@ -185,43 +191,13 @@ Both live in `artifact-keeper-test`; they do **disjoint** jobs:
 
 ---
 
-## 7. Verification status (be honest about "verified")
+## 7. How the tiers are wired
 
-**Verified — locally, on the rig (arm64):** all 9 tiers ran green sequentially on their
-fixed images, each proven discriminating (red on a pre-fix image), clean per-slot teardown,
-`:8080` untouched. Every tier was independently audited for the unfailable-test antipattern
-(one hole found in `require_cmd` and fixed).
-
-**NOT yet verified (the honest gaps):**
-- **Nothing has run on `ak-docker-runners` / x86_64.** All local proof is on **arm64**; the
-  backend images used (`fix-2574`, `v158-4fix`, …) are locally-built arm64 artifacts. A CI
-  gate needs **x86_64 backend images** and a re-run of the tiers on x86.
-- **`run.sh all` uses one `--backend-image`** but the tiers need different fixed images, so
-  full-fidelity proof was per-tier, not a single `all` run. Per-tier-image support for `all`
-  is a follow-up.
-- **Discrimination is proven once (manual image swap), not continuously.** No standing
-  tripwire re-proves the fail-path after a refactor — see the `EXPECT_FAILURE` follow-up.
-- **Row 8 (WASM signing)** has no tier. (Row 8s, *format* signing, has one — the standing
-  regression gate for the merged backend signing fixes #2645/#2679/#2634/#2677/#2640/
-  #2680, with a single remaining KNOWN-RED pin on the apk end-to-end verify.)
-- **Nothing is pushed / no real CI run has validated any of this** — this branch and all
-  patches are local, behind the release freeze.
-
----
-
-## 8. Where the work restarts
-
-**Freeze-safe (local, can do now):**
-- `EXPECT_FAILURE` per-oracle self-tests — make each tier's discrimination a standing,
-  checkable guarantee against a pinned known-bad image (audit recommendation).
-- Row 8 — a WASM/cosign plugin-signing profile + tier.
-- `run.sh all` per-tier `--backend-image` support.
-
-**Online (needs the freeze lifted / owner go):**
-- Push `feat/deployment-test-framework` → PR into `artifact-keeper-test` → merge (lands this
-  `deploy-test/` in the repo).
-- **Brick 8** — `deploy-test.yml` gate on `ak-docker-runners`; requires x86_64 backend
-  images and validating the tiers under real ARC load.
-- The **Workstream A** enforcement work (rollup exact-success, delete the half-open gate,
-  gate `docker-publish.yml` on tests, quarantine the always-red suites) — still spec-only.
-- Admin items: tag-immutability ruleset, branch protection on the three refs.
+- `release-gate.yml` runs tiers in two matrix jobs, `dtf-gate` (blocking) and `dtf-advisory`
+  (never blocks), on `vars.DTF_RUNNER` or `ubuntu-24.04`, against the digest-pinned candidate
+  when the caller passes a digest.
+- `nightly-mesh.yml` lists the mesh tiers. No schedule or caller runs it.
+- `tls-pqc-advisory.yml` runs `tls-pqc-provider` on a schedule, on pull requests that touch
+  it, and by hand. It blocks nothing.
+- A tier named in none of these runs only by hand (`harness/run.sh <tier>`).
+- Still open: `run.sh all` uses one `--backend-image` for every tier.
