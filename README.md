@@ -33,7 +33,7 @@ version-set-integrity
     ├── clean-install-smoke
     │       ├── chart-upgrade-smoke
     │       └── deploy
-    │             ├── format, security, API and release-gate suites (in parallel)
+    │             ├── format, security, release-gate and other suites (in parallel)
     │             ▼ (runs even if a suite failed)
     │           stress-tests
     │             ▼
@@ -60,6 +60,8 @@ This describes a full run (`test_suite: all`, `only_jobs` empty). The authority 
 | `compatibility-tests`, `repo-tests`, `promotion-tests`, `rbac-tests`, `lifecycle-tests`, `webhook-tests`, `search-tests`, `platform-tests`, `auth-tests`, `admin-tests`, `pullthrough-tests` | The matching `tests/` directory |
 | `resilience-tests` | The `crash`, `restart`, `network` and `data` categories |
 | `build-dtf-probes`, `dtf-gate` | The DTF tiers named in a `dtf-gate` group |
+
+`chart-upgrade-smoke` is a blocking job, but its upgrade checks cannot fail it yet: once `tests/release-gate/chart-upgrade-smoke.sh` starts its port-forward to the previous release, a later failure of the script ends with exit code 0 ([#1097](https://github.com/artifact-keeper/artifact-keeper-test/issues/1097)). Only a failure before that point, such as the install of the previous release, turns the job red.
 
 | Advisory (never blocks) | What it runs |
 |---|---|
@@ -263,7 +265,7 @@ jobs:
       GHCR_DOCKER_CONFIG: ${{ secrets.GHCR_DOCKER_CONFIG }}
 ```
 
-The release gate blocks the release when a blocking job fails (see [What blocks a release](#what-blocks-a-release)). The `artifact-keeper` repo calls `release-gate.yml` at a pinned commit SHA rather than `@main`. Inputs must be plain names (`^[A-Za-z0-9._/-]{1,128}$`, no leading `-`) and `backend_digest` a `sha256:` digest; anything else fails `scripts/validate-gate-inputs.sh` before the gate starts.
+The release gate blocks the release when a blocking job fails (see [What blocks a release](#what-blocks-a-release)). In the `artifact-keeper` repo, `main`, `release/1.13.x` and `release/1.12.x` call `release-gate.yml` at a pinned commit SHA, and `release/1.11.x` calls it at `@main`. A workflow edit merged to `main` here is therefore live for the next 1.11.x candidate at once; [When a change takes effect](docs/CONTRIBUTING.md#when-a-change-takes-effect) has the details. Inputs must be plain names (`^[A-Za-z0-9._/-]{1,128}$`, no leading `-`) and `backend_digest` a `sha256:` digest; anything else fails `scripts/validate-gate-inputs.sh` before the gate starts.
 
 ## Repository Structure
 

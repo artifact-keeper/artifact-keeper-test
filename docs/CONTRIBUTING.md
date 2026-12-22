@@ -90,9 +90,23 @@ Only the working tree switches. The workflow file, including its format batches 
 
 ### When a change takes effect
 
-The `artifact-keeper` repo pins `release-gate.yml` by commit SHA. The jobs check out the test tree separately.
+Each branch of the `artifact-keeper` repo chooses the version of `release-gate.yml` it calls. `main`, `release/1.13.x` and `release/1.12.x` pin a commit SHA. `release/1.11.x` calls `@main`. The `uses:` line in that branch's `.github/workflows/release-candidate.yml` is the authority; `release.yml`, `release-gate-rehearsal.yml` and, where the branch has it, `nightly-release-gate.yml` call the gate the same way. The jobs check out the test tree separately.
 
 - An edit to an existing test script or DTF tier takes effect on the next run that checks out the branch holding it (a run with `tests_sha` stays on that commit).
-- An edit to `release-gate.yml` takes effect only after the pin in `artifact-keeper` is bumped. This includes naming a format script in a batch and naming a tier in a group.
-- A format script newly named in a batch on `main` is dropped from the audit lane at once, because that lane reads the batch list from the checked-out tree. Until the pin is bumped, the script runs in neither job.
+- An edit to `release-gate.yml` takes effect for a pinned branch only after its pin is bumped. For `release/1.11.x` it is live as soon as it is merged to `main` here. This includes naming a format script in a batch and naming a tier in a group.
+- An edit on `main` to a script that a job takes from its first checkout reaches every line whose gate calls that script as soon as it is merged, the pinned ones included. When `artifact-keeper` calls the gate, that checkout is the tip of `main`, not the pinned commit and not the release line's branch. The scripts are listed below.
+- A format script newly named in a batch on `main` is dropped from the audit lane at once, because that lane reads the batch list from the checked-out tree. Until the pin is bumped, the script runs in neither job on a pinned branch.
 - `format-tests-registration-check` also reads `release-gate.yml` from `main`, and it blocks. A batch entry on `main` that names a missing script, or one that is also in `tests/formats/audit-excluded.txt`, fails the next gate run before any pin bump.
+
+These scripts run, or are copied aside to run later, before their job moves its tree with `scripts/switch-tests-ref.sh`:
+
+| Script | Job |
+|---|---|
+| `scripts/switch-tests-ref.sh` | Every job that switches |
+| `scripts/validate-gate-inputs.sh` | `version-set-integrity`, `build-dtf-probes`, `teardown` |
+| `scripts/gate-selection.sh` | `version-set-integrity` |
+| `scripts/ci/wait-component-ready.sh`, with the files it sources from `tests/lib/` | `admin-tests` |
+| `scripts/resilience-fault-injector-detach.sh`, with `tests/lib/k8s.sh` | `resilience-tests` |
+| `scripts/ci/dtf-advisory-outcome.sh`, `scripts/conda-scale-report.sh` | `dtf-advisory` |
+
+Two jobs never switch, so their scripts come from the same checkout: `scripts/check-formats-registration.sh` in `format-tests-registration-check`, and `scripts/gate-subset-verdict.sh` in `collect-results` (runs with `only_jobs` set).
