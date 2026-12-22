@@ -107,26 +107,25 @@ fi
 # Download and verify package
 # -----------------------------------------------------------------------
 begin_test "Download and verify package"
+# Composer fetches the archive from the dist.url in the package metadata, so
+# the test does too.
 dl_file="$WORK_DIR/downloaded-pkg.zip"
-if curl -sf -H "$(auth_header)" \
-    -o "$dl_file" \
-    "${BASE_URL}/api/v1/repositories/${REPO_KEY}/artifacts/${VENDOR}/${PACKAGE}/${PACKAGE_VERSION}/${VENDOR}-${PACKAGE}-${PACKAGE_VERSION}.zip"; then
-  if [ -s "$dl_file" ]; then
-    pass
-  else
-    fail "downloaded file is empty"
-  fi
+dl_url=$(jq -r --arg name "${VENDOR}/${PACKAGE}" --arg ver "$PACKAGE_VERSION" \
+  '[.packages[$name][]? | select(.version == $ver) | .dist.url // empty][0] // empty' \
+  <<<"$packages_resp" 2>/dev/null) || true
+
+if [ -z "$dl_url" ]; then
+  fail "packages.json advertises no dist.url for ${VENDOR}/${PACKAGE} ${PACKAGE_VERSION}" "$packages_resp"
 else
-  # Try the Composer dist endpoint
   dl_status=$(curl -s -o "$dl_file" -w '%{http_code}' \
     -H "$(format_auth_header)" \
-    "${BASE_URL}/composer/${REPO_KEY}/dist/${VENDOR}/${PACKAGE}/${PACKAGE_VERSION}.zip" 2>/dev/null) || true
-  if [ "$dl_status" = "200" ] && [ -s "$dl_file" ]; then
-    pass
-  elif [ "$dl_status" = "404" ] || [ "$dl_status" = "405" ]; then
-    skip "download endpoint not available for this format (status: ${dl_status})"
+    "$dl_url" 2>/dev/null) || true
+  if [ "$dl_status" != "200" ]; then
+    fail "package download returned ${dl_status}, expected 200: GET ${dl_url} (dist.url from packages.json)"
+  elif [ ! -s "$dl_file" ]; then
+    fail "downloaded package is empty: GET ${dl_url}"
   else
-    fail "download failed (status: ${dl_status})"
+    pass
   fi
 fi
 
