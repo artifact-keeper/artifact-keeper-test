@@ -61,7 +61,7 @@ fi
 # -------------------------------------------------------------------------
 
 begin_test "Create private remote repo"
-UPSTREAM_URL="${BASE_URL}/generic/${UPSTREAM_KEY}"
+UPSTREAM_URL="${BASE_URL}/general/${UPSTREAM_KEY}"
 REMOTE_PAYLOAD=$(jq -n --arg key "$REMOTE_KEY" --arg url "$UPSTREAM_URL" \
   '{key: $key, name: $key, format: "generic", repo_type: "remote", upstream_url: $url, is_public: false}')
 if api_post "/api/v1/repositories" "$REMOTE_PAYLOAD" > /dev/null; then

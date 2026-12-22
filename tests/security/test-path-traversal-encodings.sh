@@ -92,6 +92,17 @@ else
     "Every traversal probe below targets this route. If it does not serve bytes for a path that definitely exists, 'no file content returned' says nothing about traversal. Body: $(head -c 200 "${WORK_DIR}/legit.out" 2>/dev/null)"
 fi
 
+begin_test "Format-native route serves the repository's own artifact (positive control)"
+gen_status=$(curl -s -o "${WORK_DIR}/legit-general.out" -w '%{http_code}' "${CURL_TIMEOUT_ARGS[@]}" \
+  -H "$(auth_header)" \
+  "${BASE_URL}/general/${REPO_KEY}/${ARTIFACT_PATH}" 2>/dev/null) || gen_status="000"
+if [ "$gen_status" = "200" ] && grep -q "$ARTIFACT_BODY" "${WORK_DIR}/legit-general.out" 2>/dev/null; then
+  pass
+else
+  fail "GET /general/${REPO_KEY}/${ARTIFACT_PATH} did not serve the probe artifact (HTTP ${gen_status})" \
+    "The format-native probes below certify nothing if this route does not serve bytes for a path that exists. Body: $(head -c 200 "${WORK_DIR}/legit-general.out" 2>/dev/null)"
+fi
+
 # ---------------------------------------------------------------------------
 # Traversal matrix
 # ---------------------------------------------------------------------------
@@ -116,7 +127,7 @@ PAYLOADS=(
 ROUTES=(
   "management-download|/api/v1/repositories/${REPO_KEY}/download/"
   "management-artifacts|/api/v1/repositories/${REPO_KEY}/artifacts/"
-  "format-native|/generic/${REPO_KEY}/"
+  "format-native|/general/${REPO_KEY}/"
 )
 
 for route_def in "${ROUTES[@]}"; do
