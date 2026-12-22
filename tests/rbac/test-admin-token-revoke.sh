@@ -2,7 +2,8 @@
 # test-admin-token-revoke.sh - Admin revoking other users' tokens
 #
 # Tests that an admin can create a user, create an API token for them,
-# list the tokens, revoke a specific token, and confirm it is removed.
+# list the tokens, revoke a specific token, and confirm it is removed and
+# rejected within TOKEN_REVOCATION_TIMEOUT_S seconds (default 15).
 #
 # Requires: curl, jq
 source "$(dirname "$0")/../lib/common.sh"
@@ -15,6 +16,18 @@ TEST_USER="e2e-tokenrev-${RUN_ID}"
 TEST_PASS="TokRev_Pass123!"
 TEST_EMAIL="e2e-tokenrev-${RUN_ID}@test.local"
 TOKEN_NAME="e2e-revokable-${RUN_ID}"
+TOKEN_REVOCATION_TIMEOUT_S="${TOKEN_REVOCATION_TIMEOUT_S:-15}"
+REVOKED_STATUS=""
+
+# wait_until predicate: true once the revoked token is refused. Leaves the last
+# HTTP status in REVOKED_STATUS for the failure message, which is why the check
+# calls wait_until + fail: assert_eventually fixes its message before polling.
+revoked_token_rejected() {
+  REVOKED_STATUS=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
+    -H "Authorization: Bearer ${TOKEN_VALUE}" \
+    "${BASE_URL}/api/v1/repositories" 2>/dev/null) || true
+  [ "$REVOKED_STATUS" = "401" ] || [ "$REVOKED_STATUS" = "403" ]
+}
 
 # -------------------------------------------------------------------------
 # Create a test user
@@ -140,14 +153,10 @@ fi
 
 begin_test "Revoked token is rejected"
 if [ -n "${TOKEN_VALUE:-}" ] && [ "$TOKEN_VALUE" != "null" ]; then
-  status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
-    -H "Authorization: Bearer ${TOKEN_VALUE}" \
-    "${BASE_URL}/api/v1/repositories" 2>/dev/null) || true
-  # Revoked token is no longer a valid credential: expect 401 (unauthenticated).
-  if [ "$status" = "401" ]; then
+  if wait_until "revoked token to be rejected" "$TOKEN_REVOCATION_TIMEOUT_S" revoked_token_rejected; then
     pass
   else
-    skip "revoked token returned ${status} (may take time to propagate)"
+    fail "revoked token not rejected within ${TOKEN_REVOCATION_TIMEOUT_S}s (last HTTP status ${REVOKED_STATUS}, expected 401 or 403)"
   fi
 else
   skip "no token value to test"
