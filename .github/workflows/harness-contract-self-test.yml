@@ -203,6 +203,12 @@ jobs:
       - name: Run artifact-listed self-test
         run: bash tests/lib/selftest-artifact-listed.sh
 
+      # The assert_* helpers (tests/lib/common.sh): a mismatch records one FAIL
+      # and returns 1; an error body is not a count of 0, and a truncated or
+      # missing download is not the uploaded file (artifact-keeper-test#1091).
+      - name: Run assert-helpers self-test
+        run: bash tests/lib/selftest-assert-helpers.sh
+
       # The release gate's runner-toolchain installer (scripts/ci/apt-install-retry.sh):
       # a mirror blip retries, a persistent failure or a missing tool fails
       # loudly as INFRA, never silently (#728).
