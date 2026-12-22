@@ -17,6 +17,10 @@
 #   4. A ticket downloads a private artifact once, and only once
 #   5. A ticket that was never used is refused after its lifetime
 #
+# The sections that redeem a ticket (4 and 5) are gated on the
+# download_ticket_consumer feature: redemption does not work before 1.11.0, so
+# an older backend skips them. From 1.11.0 on they pass or fail.
+#
 # Requires: curl, jq
 source "$(dirname "$0")/../lib/common.sh"
 
@@ -179,7 +183,9 @@ assert_download_denied "a request with no credential"
 
 begin_test "Fresh ticket downloads the private artifact"
 TICKET_REDEEMED=false
-if ! mint_ticket; then
+if ! require_feature "download_ticket_consumer"; then
+  : # require_feature recorded the outcome
+elif ! mint_ticket; then
   fail "could not mint a ticket"
 else
   anonymous_download "$MINTED_TICKET"
@@ -193,7 +199,9 @@ else
 fi
 
 begin_test "Single-use ticket consumption"
-if ! $TICKET_REDEEMED; then
+if ! require_feature "download_ticket_consumer"; then
+  : # require_feature recorded the outcome
+elif ! $TICKET_REDEEMED; then
   fail "the first use of the ticket did not succeed, so its second use proves nothing"
 else
   anonymous_download "$MINTED_TICKET"
@@ -201,7 +209,9 @@ else
 fi
 
 begin_test "Expired ticket rejection"
-if ! $TICKET_REDEEMED; then
+if ! require_feature "download_ticket_consumer"; then
+  : # require_feature recorded the outcome
+elif ! $TICKET_REDEEMED; then
   fail "a fresh ticket does not redeem, so refusing an expired one proves nothing"
 elif ! mint_ticket; then
   fail "could not mint a ticket"

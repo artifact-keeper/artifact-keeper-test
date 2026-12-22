@@ -10,6 +10,12 @@
 # description. A resolved entity would therefore surface in the package
 # description, not in the upload response, and that is what is checked here. A
 # plain POM first shows that descriptions do reach the catalog.
+#
+# The HTTP entity has to point at something that answers the backend. One that
+# is refused or answers nothing leaves no description either, which looks the
+# same as an entity that was never fetched. The default is the backend's own
+# liveness probe, on the port it uses inside its container in both the Helm
+# deploy and the compose harness. Set XXE_HTTP_ENTITY_URL where that differs.
 
 source "$(dirname "$0")/../lib/common.sh"
 
@@ -18,6 +24,7 @@ auth_admin
 setup_workdir
 
 MAVEN_REPO="sec-xxe-maven-${RUN_ID}"
+XXE_HTTP_ENTITY_URL="${XXE_HTTP_ENTITY_URL:-http://127.0.0.1:8080/livez}"
 
 cleanup_repo() {
   api_delete "/api/v1/repositories/${MAVEN_REPO}" >/dev/null 2>&1 || true
@@ -140,9 +147,9 @@ write_pom "xxe-file" "&xxe;" '<!DOCTYPE foo [
 assert_entity_not_resolved "xxe-file" "&xxe;"
 
 begin_test "POM with HTTP-based XXE payload is not resolved"
-write_pom "xxe-http" "&xxe;" '<!DOCTYPE foo [
-  <!ENTITY xxe SYSTEM "http://169.254.169.254/latest/meta-data/">
-]>'
+write_pom "xxe-http" "&xxe;" "<!DOCTYPE foo [
+  <!ENTITY xxe SYSTEM \"${XXE_HTTP_ENTITY_URL}\">
+]>"
 assert_entity_not_resolved "xxe-http" "&xxe;"
 
 # ---------------------------------------------------------------------------
