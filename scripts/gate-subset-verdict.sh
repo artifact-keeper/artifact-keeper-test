@@ -23,6 +23,10 @@
 # Advisory jobs (cli-smoke, format-tests-audit, stress-tests, dtf-advisory) are
 # reported, never judged, exactly as in a full run.
 #
+# A selected job that was retired (RETIRED_JOB below) and that this run's
+# workflow does not have must not pass unnoticed: the run fails unless
+# security-tests, which took over its script, succeeded.
+#
 # The REQUIRED lists below mirror that predicate. selftest-gate-subset-verdict.sh
 # compares them with the predicate in release-gate.yml, so adding a required
 # suite there without adding it here turns the self-test red.
@@ -43,6 +47,10 @@ REQUIRED_LOOSE="version-set-integrity clean-install-smoke clean-install-smoke-wi
 # needs.<job>.result != 'success' in the full predicate (the last four only for
 # the suites that run them).
 REQUIRED_STRICT="scan-completion-gate sbom-correctness-gate pinned-cve-gate pinned-cve-image-gate security-tests pullthrough-tests build-dtf-probes dtf-gate"
+
+# Retired job id that gate-selection.sh still accepts. The comment there says
+# when to delete both entries.
+RETIRED_JOB=security-grype-scan-completes
 
 if [[ "${1:-}" == --print-policy ]]; then
   echo "loose ${REQUIRED_LOOSE}"
@@ -114,6 +122,19 @@ for job in $REQUIRED_LOOSE $REQUIRED_STRICT; do
   echo "| ${job} | ${s} | ${result} | ${v} |" >> "$SUMMARY"
   printf '  %-34s selected=%-3s result=%-9s %s\n' "$job" "$s" "$result" "$v"
 done
+
+# A workflow pinned before the removal lists the job in NEEDS_JSON; there it is
+# advisory and not judged.
+if [[ "$sel" == *" ${RETIRED_JOB} "* ]] && ! jq -e --arg j "$RETIRED_JOB" 'has($j)' <<<"$NEEDS_JSON" >/dev/null; then
+  result="$(jq -r '."security-tests".result // "absent"' <<<"$NEEDS_JSON")"
+  [[ "$result" == success ]] && v=ok || v=FAIL
+  if [[ "$v" == FAIL ]]; then
+    bad=1
+    echo "::error title=Release gate subset FAILED::${RETIRED_JOB} was selected, but this workflow no longer has that job. Its script runs in security-tests, whose result is '${result}'. Select security-tests, or dispatch a fresh candidate."
+  fi
+  echo "| ${RETIRED_JOB} (retired, now in security-tests) | yes | ${result} | ${v} |" >> "$SUMMARY"
+  printf '  %-34s selected=yes result=%-9s %s (retired: result of security-tests)\n' "$RETIRED_JOB" "$result" "$v"
+fi
 
 if [[ "$bad" -ne 0 ]]; then
   echo "Release gate subset FAILED: see the errors above."

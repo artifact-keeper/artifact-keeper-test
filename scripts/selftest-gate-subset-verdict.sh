@@ -9,7 +9,8 @@
 # constructed here and must fail. The selection cases run against the real
 # release-gate.yml, and the required lists are compared with the full-run
 # predicate in that file, so adding a required suite to one and not the other
-# turns this red. No network, no cluster; about a second.
+# turns this red. No cluster; about a second. No network either, except that a
+# shallow clone (CI) fetches the one pinned commit the retired-job cases read.
 #
 # Usage: bash scripts/selftest-gate-subset-verdict.sh
 set -uo pipefail
@@ -126,6 +127,59 @@ v_case 1 "a required job missing from needs"               'dtf-gate/core' false
 v_case 2 "CLUSTER unset (selection did not run)"           'dtf-gate/core' '' "$DTF_OK"
 v_case 2 "only_jobs empty is the full gate's business"     '' false "$DTF_OK"
 v_case 2 "NEEDS_JSON is not JSON"                          'dtf-gate/core' false 'not json'
+
+# ---------------------------------------------------------------------------
+# A job id that release-gate.yml no longer has, but that the workflow pinned by
+# the product may still have. Both scripts come from the tip of main in such a
+# run. Delete this section with the RETIRED_* entries in the two scripts.
+echo "a retired job id: security-grype-scan-completes"
+RETIRED=security-grype-scan-completes
+PIN=8ba1b2efd4fdf9b52cae9adaa3c981b5f606cb2f # a gate commit that still has the job
+PINNED_WF="$WORK/pinned-release-gate.yml"
+git -C "$ROOT" cat-file -e "${PIN}^{commit}" 2>/dev/null \
+  || git -C "$ROOT" fetch --quiet --no-tags --depth 1 origin "$PIN" \
+  || fail "commit ${PIN:0:7} is not in this clone and could not be fetched"
+git -C "$ROOT" show "${PIN}:.github/workflows/release-gate.yml" > "$PINNED_WF" || fail "could not read release-gate.yml at ${PIN:0:7}"
+
+grep -q "^  ${RETIRED}:" "$WF" && fail "release-gate.yml has the job ${RETIRED}, so it is not retired"
+sel_case 0 true true "the retired id: accepted, needs the cluster" GATE_ONLY_JOBS="$RETIRED"
+sel_case 0 true true "the retired id next to a DTF leg"            GATE_ONLY_JOBS="dtf-gate/core $RETIRED"
+sel_case 1 -    -    "the retired id does not excuse a bad token"  GATE_ONLY_JOBS="$RETIRED auth-test"
+sel_case 1 -    -    "the retired id has no legs"                  GATE_ONLY_JOBS="$RETIRED/core"
+sel_case 0 true true "the pinned workflow: the id is a job there"  GATE_ONLY_JOBS="$RETIRED" GATE_WORKFLOW="$PINNED_WF"
+env -i PATH="$PATH" GATE_WORKFLOW="$WF" GATE_ONLY_JOBS="$RETIRED" bash "$SEL" >"$WORK/s.log" 2>&1
+if grep -q "^::notice .*${RETIRED}.*retired.*security-tests" "$WORK/s.log"; then
+  pass "the selection prints a notice that names security-tests"
+else fail "the selection prints no notice that names security-tests"; fi
+
+# Under the pinned workflow: its own collect-results needs, all skipped but the
+# jobs a rerun of the retired one starts. The job is advisory there, so its
+# result is reported and never judged, as before it was retired.
+pinned_needs() { # [job=result ...]
+  awk '/^  collect-results:/{on=1} on && /^    needs:/{print; exit}' "$PINNED_WF" | sed -E 's/^ *needs: *\[//; s/\].*//' | tr -d ' ' | tr ',' '\n' \
+    | { sed 's/$/=skipped/'; printf '%s\n' "$@"; } \
+    | jq -Rn '[inputs | split("=") | {key: .[0], value: {result: .[1], outputs: {}}}] | from_entries'
+}
+if awk -v j="  ${RETIRED}:" '$0 == j {on=1; next} on && /^  [a-z]/{exit} on && /^    if:/' "$PINNED_WF" | grep -qF "' ${RETIRED} '"; then
+  pass "pinned workflow: the job's own if: matches the token, so it runs"
+else fail "pinned workflow: the job does not select itself by ${RETIRED}"; fi
+# shellcheck disable=SC2086
+v_case 0 "pinned workflow: the retired job ran and passed" "$RETIRED" true "$(pinned_needs $CL $RETIRED=success)"
+# shellcheck disable=SC2086
+v_case 0 "pinned workflow: the retired job is red, advisory as before" "$RETIRED" true "$(pinned_needs $CL $RETIRED=failure)"
+v_case 1 "pinned workflow: the deploy for it failed" "$RETIRED" true "$(pinned_needs version-set-integrity=success clean-install-smoke=success deploy=failure)"
+
+# Under a workflow without the job.
+# shellcheck disable=SC2086
+v_case 1 "no such job in the run: nothing ran for the retired id" "$RETIRED" true "$(needs skipped $CL)"
+if grep -q "^::error .*${RETIRED}.*security-tests" "$WORK/v.log"; then pass "the verdict's error names security-tests"
+else fail "the verdict's error does not name security-tests"; fi
+# shellcheck disable=SC2086
+v_case 0 "no such job, but security-tests ran its script and passed" "$RETIRED security-tests" true "$(needs skipped $CL security-tests=success)"
+# shellcheck disable=SC2086
+v_case 1 "no such job, and security-tests failed" "$RETIRED security-tests" true "$(needs skipped $CL security-tests=failure)"
+# shellcheck disable=SC2086
+v_case 1 "no such job, and security-tests skipped for this test_suite" "$RETIRED security-tests webhook-tests" true "$(needs skipped $CL webhook-tests=success)" webhooks
 
 if [[ "$fails" -ne 0 ]]; then
   echo "gate subset run: $fails case(s) FAILED"
