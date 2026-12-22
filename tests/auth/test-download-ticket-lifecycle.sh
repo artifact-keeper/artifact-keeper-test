@@ -18,8 +18,8 @@
 #   5. A ticket that was never used is refused after its lifetime
 #
 # The sections that redeem a ticket (4 and 5) are gated on the
-# download_ticket_consumer feature: redemption does not work before 1.11.0, so
-# an older backend skips them. From 1.11.0 on they pass or fail.
+# download_ticket_consumer feature, which needs 1.11.0. An older backend skips
+# them; from 1.11.0 on they pass or fail.
 #
 # Requires: curl, jq
 source "$(dirname "$0")/../lib/common.sh"
