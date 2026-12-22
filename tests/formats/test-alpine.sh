@@ -123,10 +123,8 @@ begin_test "Download .apk from repository"
 if curl -sf -H "$(format_auth_header)" \
     -o "${WORK_DIR}/downloaded.apk" \
     "${BASE_URL}/alpine/${REPO_KEY}/${BRANCH}/${REPOSITORY}/${ARCH}/${APK_FILE}" 2>/dev/null; then
-  if [ -s "${WORK_DIR}/downloaded.apk" ]; then
+  if assert_same_bytes "${WORK_DIR}/${APK_FILE}" "${WORK_DIR}/downloaded.apk" "downloaded .apk"; then
     pass
-  else
-    fail "downloaded .apk is empty"
   fi
 else
   fail "package download returned error"
