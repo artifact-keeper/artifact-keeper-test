@@ -15,7 +15,8 @@
 #   4. DTrack's findings for a component with known CVEs come back through
 #      AK (GET /projects/{uuid}/findings). When AK returns none, DTrack is
 #      asked directly: a finding AK does not return is a failure; a DTrack
-#      with no vulnerability data for the component is a skip.
+#      with no vulnerability data for the component is a skip; a DTrack that
+#      cannot be asked is an infra failure under RELEASE_GATE=1, else a skip.
 #
 # Gating
 # ------
@@ -90,6 +91,19 @@ dt_has_findings() {
   [ "$DT_STATUS" = "200" ] && has_lodash_finding "${WORK_DIR}/findings.json"
 }
 
+# dtrack_not_askable MSG: Dependency-Track gave no usable answer to the direct
+# request, so nothing was evaluated. In the release gate that is an infra
+# failure, because a lane that evaluated nothing must not go green. Elsewhere it
+# is a visible skip.
+dtrack_not_askable() {
+  local msg="$1; findings passthrough not evaluated"
+  if [ "${RELEASE_GATE:-0}" = "1" ]; then
+    infra_fail "$msg"
+  else
+    skip "$msg"
+  fi
+}
+
 # judge_missing_findings: AK returned no lodash finding. Ask DTrack itself for
 # the same project, with the request the backend's client makes, to tell a
 # broken passthrough from a DTrack that has no vulnerability data.
@@ -104,11 +118,11 @@ judge_missing_findings() {
     -H "X-Api-Key: ${DTRACK_KEY}" \
     "${DTRACK_URL%/}/api/v1/finding/project/${PROJECT_UUID}?pageSize=500&pageNumber=1") || rc=$?
   if [ "$rc" != "0" ]; then
-    skip "could not ask Dependency-Track directly (connection failed, curl exit ${rc}); findings passthrough not evaluated"
+    dtrack_not_askable "could not ask Dependency-Track directly (connection failed, curl exit ${rc})"
   elif [ "$status" != "200" ]; then
-    skip "Dependency-Track answered HTTP ${status} to a direct findings request; findings passthrough not evaluated"
+    dtrack_not_askable "Dependency-Track answered HTTP ${status} to a direct findings request"
   elif ! jq -e 'type == "array"' "$direct" >/dev/null 2>&1; then
-    skip "Dependency-Track answered HTTP 200 without a JSON findings list; findings passthrough not evaluated"
+    dtrack_not_askable "Dependency-Track answered HTTP 200 without a JSON findings list"
   elif ! has_lodash_finding "$direct"; then
     skip "Dependency-Track has no vulnerability data for lodash 4.17.4 in this deploy; findings passthrough not evaluated"
   elif dt_has_findings; then
