@@ -127,6 +127,67 @@ v_case 2 "CLUSTER unset (selection did not run)"           'dtf-gate/core' '' "$
 v_case 2 "only_jobs empty is the full gate's business"     '' false "$DTF_OK"
 v_case 2 "NEEDS_JSON is not JSON"                          'dtf-gate/core' false 'not json'
 
+# ---------------------------------------------------------------------------
+# A job id that release-gate.yml no longer has, but that the workflow pinned by
+# the product may still have. Both scripts come from the tip of main in such a
+# run. Delete this section with the RETIRED_* entries in the two scripts.
+echo "a retired job id: security-grype-scan-completes"
+RETIRED=security-grype-scan-completes
+PINNED_WF="$WORK/pinned-release-gate.yml"
+# The parts of a workflow pinned before the removal that matter here: the
+# retired job as it is at 8ba1b2e (advisory, its own if:) and a dtf-gate group,
+# without which gate-selection.sh refuses the file.
+cat > "$PINNED_WF" <<'YML'
+on: workflow_call
+jobs:
+  security-grype-scan-completes:
+    needs: deploy
+    continue-on-error: true
+    if: (inputs.test_suite == 'all' || inputs.test_suite == 'security') && (inputs.only_jobs == '' || contains(format(' {0} ', inputs.only_jobs), ' security-grype-scan-completes '))
+    runs-on: x
+  dtf-gate:
+    runs-on: x
+    strategy:
+      matrix:
+        include:
+          - group: core
+YML
+
+grep -q "^  ${RETIRED}:" "$WF" && fail "release-gate.yml has the job ${RETIRED}, so it is not retired"
+sel_case 0 true true "the retired id: accepted, needs the cluster" GATE_ONLY_JOBS="$RETIRED"
+sel_case 0 true true "the retired id next to a DTF leg"            GATE_ONLY_JOBS="dtf-gate/core $RETIRED"
+sel_case 1 -    -    "the retired id does not excuse a bad token"  GATE_ONLY_JOBS="$RETIRED auth-test"
+sel_case 1 -    -    "the retired id has no legs"                  GATE_ONLY_JOBS="$RETIRED/core"
+sel_case 0 true true "the pinned workflow: the id is a job there"  GATE_ONLY_JOBS="$RETIRED" GATE_WORKFLOW="$PINNED_WF"
+env -i PATH="$PATH" GATE_WORKFLOW="$WF" GATE_ONLY_JOBS="$RETIRED" bash "$SEL" >"$WORK/s.log" 2>&1
+if grep -q "^::notice .*${RETIRED}.*retired.*security-tests" "$WORK/s.log"; then
+  pass "the selection prints a notice that names security-tests"
+else fail "the selection prints no notice that names security-tests"; fi
+
+# Under the pinned workflow, collect-results needs the job, so NEEDS_JSON has
+# it. The job is advisory there: its result is reported and never judged, as
+# before it was retired.
+if awk -v j="  ${RETIRED}:" '$0 == j {on=1; next} on && /^  [a-z]/{exit} on && /^    if:/' "$PINNED_WF" | grep -qF "' ${RETIRED} '"; then
+  pass "pinned workflow: the job's own if: matches the token, so it runs"
+else fail "pinned workflow: the job does not select itself by ${RETIRED}"; fi
+# shellcheck disable=SC2086
+v_case 0 "pinned workflow: the retired job ran and passed" "$RETIRED" true "$(needs skipped $CL $RETIRED=success)"
+# shellcheck disable=SC2086
+v_case 0 "pinned workflow: the retired job is red, advisory as before" "$RETIRED" true "$(needs skipped $CL $RETIRED=failure)"
+v_case 1 "pinned workflow: the deploy for it failed" "$RETIRED" true "$(needs skipped version-set-integrity=success clean-install-smoke=success deploy=failure $RETIRED=skipped)"
+
+# Under a workflow without the job.
+# shellcheck disable=SC2086
+v_case 1 "no such job in the run: nothing ran for the retired id" "$RETIRED" true "$(needs skipped $CL)"
+if grep -q "^::error .*${RETIRED}.*security-tests" "$WORK/v.log"; then pass "the verdict's error names security-tests"
+else fail "the verdict's error does not name security-tests"; fi
+# shellcheck disable=SC2086
+v_case 0 "no such job, but security-tests ran its script and passed" "$RETIRED security-tests" true "$(needs skipped $CL security-tests=success)"
+# shellcheck disable=SC2086
+v_case 1 "no such job, and security-tests failed" "$RETIRED security-tests" true "$(needs skipped $CL security-tests=failure)"
+# shellcheck disable=SC2086
+v_case 1 "no such job, and security-tests skipped for this test_suite" "$RETIRED security-tests webhook-tests" true "$(needs skipped $CL webhook-tests=success)" webhooks
+
 if [[ "$fails" -ne 0 ]]; then
   echo "gate subset run: $fails case(s) FAILED"
   exit 1

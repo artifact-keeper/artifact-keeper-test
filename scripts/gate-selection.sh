@@ -11,6 +11,10 @@
 # file in this checkout, before anything is deployed. validate-gate-inputs.sh
 # has already checked the shape.
 #
+# That file is the tip of main's, while the workflow that is running may be an
+# older commit the caller pins. A job removed from main can still exist there,
+# so its id stays accepted for a while: see RETIRED_JOB below.
+#
 # It also decides whether the run needs the cluster. Only these selected jobs
 # run without it: version-set-integrity, format-tests-registration-check,
 # build-dtf-probes, dtf-gate (and its legs), dtf-advisory and collect-results.
@@ -36,6 +40,15 @@ OUT="${GITHUB_OUTPUT:-/dev/null}"
 
 NO_CLUSTER=" version-set-integrity format-tests-registration-check build-dtf-probes dtf-gate dtf-advisory collect-results "
 
+# Retired: its script, tests/security/test-scan-completes.sh, now runs in
+# security-tests. A rerun under a workflow pinned before the removal still names
+# it. If the running workflow has no such job, gate-subset-verdict.sh fails the
+# run unless security-tests ran. Delete this, the same entry there and their
+# self-test section once no pin in artifact-keeper predates the removal of the
+# job and the rerun window of the candidates gated under such a pin has passed
+# (RERUN_MAX_AGE_HOURS in its scripts/ci/resolve-candidate-rerun.sh).
+RETIRED_JOB=security-grype-scan-completes
+
 if [[ -z "$ONLY" ]]; then
   echo "gate-selection: full gate (only_jobs is empty)"
   printf 'subset=false\ncluster=true\n' >> "$OUT"
@@ -54,7 +67,9 @@ cluster=false
 read -r -a tokens <<<"$ONLY"
 for t in "${tokens[@]}"; do
   id="${t%%/*}"
-  if ! grep -qxF -- "$id" <<<"$jobs"; then
+  if [[ "$t" == "$RETIRED_JOB" ]] && ! grep -qxF -- "$id" <<<"$jobs"; then
+    echo "::notice title=Gate selection::only_jobs names '${t}', which is retired: its script now runs in security-tests. Accepted for a workflow pinned before the removal; select security-tests otherwise."
+  elif ! grep -qxF -- "$id" <<<"$jobs"; then
     echo "::error title=Gate selection::only_jobs names '${t}', but ${WF} has no job '${id}'." >&2
     bad=1; continue
   fi
