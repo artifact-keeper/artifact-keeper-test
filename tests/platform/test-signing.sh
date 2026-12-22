@@ -67,9 +67,20 @@ begin_test "Configure repo for signing"
 if [ -z "${KEY_ID:-}" ] || [ "$KEY_ID" = "null" ]; then
   skip "no key ID available"
 else
-  resp=$(api_put "/api/v1/repositories/${REPO_KEY}/signing" \
-    "{\"key_id\":\"${KEY_ID}\",\"enabled\":true}" 2>/dev/null) || resp=""
-  if [ $? -eq 0 ]; then pass; else skip "signing config API not available"; fi
+  REPO_ID=$(api_get "/api/v1/repositories/${REPO_KEY}" 2>/dev/null | jq -r '.id // empty') || REPO_ID=""
+  cfg_status=$(curl -s -o "${WORK_DIR}/signing-config.json" -w '%{http_code}' $CURL_TIMEOUT \
+    -X POST -H "$(auth_header)" -H "Content-Type: application/json" \
+    -d "{\"signing_key_id\":\"${KEY_ID}\",\"sign_metadata\":true}" \
+    "${BASE_URL}/api/v1/signing/repositories/${REPO_ID}/config") || cfg_status="000"
+  # Read the config back, so a 200 that stored nothing does not pass.
+  stored=$(api_get "/api/v1/signing/repositories/${REPO_ID}/config" 2>/dev/null \
+    | jq -r '"\(.signing_key_id)|\(.sign_metadata)"') || stored="unreadable"
+  if [ "$cfg_status" = "200" ] && [ "$stored" = "${KEY_ID}|true" ]; then
+    pass
+  else
+    fail "signing config POST for ${REPO_KEY} (id '${REPO_ID}') returned HTTP ${cfg_status}, stored config is '${stored}'; expected 200 and '${KEY_ID}|true'" \
+      "Response: $(head -c 300 "${WORK_DIR}/signing-config.json" 2>/dev/null)"
+  fi
 fi
 
 begin_test "Upload artifact to signed repo"
@@ -101,6 +112,10 @@ fi
 # ---------------------------------------------------------------------------
 # Cleanup
 # ---------------------------------------------------------------------------
+
+# The repository's signing config references the key, so the repository goes
+# first.
+api_delete "/api/v1/repositories/${REPO_KEY}" > /dev/null 2>&1 || true
 
 begin_test "Delete signing key"
 if [ -n "${KEY_ID:-}" ] && [ "$KEY_ID" != "null" ]; then

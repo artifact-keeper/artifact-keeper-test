@@ -15,8 +15,7 @@ else
 fi
 
 begin_test "Storage breakdown returns valid data"
-resp=$(api_get "/api/v1/admin/analytics/storage-breakdown" 2>/dev/null) || \
-  resp=$(api_get "/api/v1/admin/analytics/storage/breakdown" 2>/dev/null) || resp=""
+resp=$(api_get "/api/v1/admin/analytics/storage/breakdown" 2>/dev/null) || resp=""
 if echo "$resp" | jq -e '.total_size >= 0' > /dev/null 2>&1; then
   pass
 elif echo "$resp" | jq -e '.' > /dev/null 2>&1; then
@@ -27,8 +26,7 @@ else
 fi
 
 begin_test "Download trends returns data"
-resp=$(api_get "/api/v1/admin/analytics/download-trends" 2>/dev/null) || \
-  resp=$(api_get "/api/v1/admin/analytics/downloads/trends" 2>/dev/null) || resp=""
+resp=$(api_get "/api/v1/admin/analytics/downloads/trend" 2>/dev/null) || resp=""
 if [ -n "$resp" ] && echo "$resp" | jq -e '.' > /dev/null 2>&1; then
   pass
 else
@@ -36,8 +34,7 @@ else
 fi
 
 begin_test "Growth summary returns data"
-resp=$(api_get "/api/v1/admin/analytics/growth-summary" 2>/dev/null) || \
-  resp=$(api_get "/api/v1/admin/analytics/growth" 2>/dev/null) || resp=""
+resp=$(api_get "/api/v1/admin/analytics/storage/growth" 2>/dev/null) || resp=""
 if [ -n "$resp" ] && echo "$resp" | jq -e '.' > /dev/null 2>&1; then
   pass
 else

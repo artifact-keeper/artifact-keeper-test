@@ -155,6 +155,8 @@ else
     got_age=$(jq -r '.max_artifact_age_days // empty' "$WORK_DIR/get.json")
     if [ "$got_id" != "$POLICY_ID" ]; then
       fail "id mismatch: expected '${POLICY_ID}' got '${got_id}'"
+    elif [ "$(jq -r '.name // empty' "$WORK_DIR/get.json")" != "$POLICY_NAME" ]; then
+      fail "name did not round-trip on create (expected '${POLICY_NAME}'). body: $(head -c 200 "$WORK_DIR/get.json")"
     elif [ "$got_sev" != "high" ]; then
       fail "max_severity did not round-trip on create: expected 'high' got '${got_sev}'"
     elif [ "$got_stag" != "24" ]; then

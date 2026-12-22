@@ -11,7 +11,7 @@
 #
 # Requires: curl, grep
 
-source "$(dirname "$0")/../../lib/common.sh"
+source "$(dirname "$0")/../lib/common.sh"
 
 begin_suite "metrics-inflight-leak"
 auth_admin
@@ -79,7 +79,7 @@ for i in $(seq 1 5); do
     -u "${ADMIN_USER}:${ADMIN_PASS}" \
     -X PUT \
     -T "${WORK_DIR}/large-file.bin" \
-    "${BASE_URL}/generic/${LOCAL_KEY}/aborted-${i}/large-file.bin" \
+    "${BASE_URL}/api/v1/repositories/${LOCAL_KEY}/artifacts/aborted-${i}/large-file.bin" \
     > /dev/null 2>&1 || true
 done
 
