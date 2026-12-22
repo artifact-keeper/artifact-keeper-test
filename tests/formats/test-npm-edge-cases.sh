@@ -958,6 +958,109 @@ else
 fi
 
 # ===========================================================================
+# 21. A publish stores the tarball it names, not another attachment
+#     (artifact-keeper#7389)
+# ===========================================================================
+#
+# `npm publish --provenance` sends a Sigstore bundle in `_attachments` next to
+# the tarball. npm keys the tarball by the full package name
+# (`@scope/name-1.0.0.tgz`). The hosted publish looked only for the unscoped
+# file name and then took the first attachment, which is the bundle: it was
+# stored and served as the package (base64 data), or the publish failed with
+# 400 (raw JSON data, the form npm sends).
+
+ATT_SCOPE="@edge-att-${RUN_ID}"
+ATT_TARBALL="${WORK_DIR}/att.tgz"
+ATT_BUNDLE='{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","note":"not a tarball"}'
+mkdir -p "${WORK_DIR}/att/package"
+echo '{"name":"att","version":"1.0.0"}' > "${WORK_DIR}/att/package/package.json"
+tar czf "$ATT_TARBALL" -C "${WORK_DIR}/att" package
+
+att_integrity() {
+  echo "sha512-$(openssl dgst -sha512 -binary "$1" | base64 | tr -d '\n')"
+}
+
+# One `_attachments` entry. Usage: att_entry KEY CONTENT_TYPE DATA
+att_entry() {
+  jq -n --arg k "$1" --arg t "$2" --arg d "$3" \
+    '{($k): {content_type: $t, data: $d, length: ($d | length)}}'
+}
+
+# Publish version 1.0.0 with exactly these attachments; prints the status.
+# Usage: att_publish PKG INTEGRITY ATTACHMENTS_JSON
+att_publish() {
+  jq -n --arg name "$1" --arg integrity "$2" --argjson att "$3" \
+    '{
+      name: $name,
+      "dist-tags": { latest: "1.0.0" },
+      versions: { "1.0.0": { name: $name, version: "1.0.0", dist: { integrity: $integrity } } },
+      "_attachments": $att
+    }' > "${WORK_DIR}/att-payload.json"
+  curl -s $CURL_TIMEOUT -o "${WORK_DIR}/att-response" -w '%{http_code}' \
+    -X PUT \
+    -H "$(format_auth_header)" \
+    -H "Content-Type: application/json" \
+    --data-binary @"${WORK_DIR}/att-payload.json" \
+    "${NPM_REGISTRY}/${1/\//%2f}"
+}
+
+# A refused publish: 400, and the package does not exist afterwards.
+# Usage: att_assert_refused PKG STATUS
+att_assert_refused() {
+  local after
+  after=$(curl -s $CURL_TIMEOUT -o /dev/null -w '%{http_code}' \
+    -H "$(format_auth_header)" "${NPM_REGISTRY}/${1/\//%2f}") || true
+  if [ "$2" = "400" ] && [ "$after" = "404" ]; then
+    pass
+  else
+    fail "expected publish 400 and packument 404, got ${2} and ${after}: $(head -c 200 "${WORK_DIR}/att-response")"
+  fi
+}
+
+ATT_TGZ_B64=$(base64 < "$ATT_TARBALL" | tr -d '\n')
+ATT_BUNDLE_TYPE="application/vnd.dev.sigstore.bundle.v0.3+json"
+
+for form in base64 raw; do
+  begin_test "FIX #7389: a scoped publish with a ${form} provenance bundle serves the tarball"
+  pkg="${ATT_SCOPE}/prov-${form}"
+  bundle_data="$ATT_BUNDLE"
+  if [ "$form" = "base64" ]; then
+    bundle_data=$(printf '%s' "$ATT_BUNDLE" | base64 | tr -d '\n')
+  fi
+  attachments=$(jq -n \
+    --argjson a "$(att_entry "${pkg}-1.0.0.sigstore" "$ATT_BUNDLE_TYPE" "$bundle_data")" \
+    --argjson b "$(att_entry "${pkg}-1.0.0.tgz" "application/octet-stream" "$ATT_TGZ_B64")" \
+    '$a + $b')
+  status=$(att_publish "$pkg" "$(att_integrity "$ATT_TARBALL")" "$attachments") || true
+  if [ "$status" != "200" ] && [ "$status" != "201" ]; then
+    fail "publish answered ${status}: $(head -c 200 "${WORK_DIR}/att-response")"
+    continue
+  fi
+  served="${WORK_DIR}/att-served-${form}"
+  get_status=$(curl -s $CURL_TIMEOUT -o "$served" -w '%{http_code}' \
+    -H "$(format_auth_header)" \
+    "${NPM_REGISTRY}/${pkg}/-/prov-${form}-1.0.0.tgz") || true
+  if [ "$get_status" = "200" ] && cmp -s "$served" "$ATT_TARBALL"; then
+    pass
+  else
+    fail "download answered ${get_status} with other bytes than the published tarball: $(head -c 100 "$served" | tr -d '\0')"
+  fi
+done
+
+begin_test "FIX #7389: a publish without a tarball named after the package is refused"
+pkg="${ATT_SCOPE}/no-tarball"
+status=$(att_publish "$pkg" "$(att_integrity "$ATT_TARBALL")" \
+  "$(att_entry "${pkg}-1.0.0.sigstore" "$ATT_BUNDLE_TYPE" "$(printf '%s' "$ATT_BUNDLE" | base64 | tr -d '\n')")") || true
+att_assert_refused "$pkg" "$status"
+
+begin_test "FIX #7389: a tarball that does not match its dist.integrity is refused"
+pkg="${ATT_SCOPE}/wrong-bytes"
+printf 'other bytes' > "${WORK_DIR}/att-other"
+status=$(att_publish "$pkg" "$(att_integrity "${WORK_DIR}/att-other")" \
+  "$(att_entry "${pkg}-1.0.0.tgz" "application/octet-stream" "$ATT_TGZ_B64")") || true
+att_assert_refused "$pkg" "$status"
+
+# ===========================================================================
 # Cleanup
 # ===========================================================================
 
