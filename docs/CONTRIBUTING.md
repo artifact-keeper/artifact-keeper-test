@@ -90,11 +90,13 @@ Only the working tree switches. The workflow file, including its format batches 
 
 ### When a change takes effect
 
-Each branch of the `artifact-keeper` repo chooses the version of `release-gate.yml` it calls. `main`, `release/1.13.x` and `release/1.12.x` pin a commit SHA. `release/1.11.x` calls `@main`. The `uses:` line in that branch's `.github/workflows/release-candidate.yml` is the authority; `release.yml`, `release-gate-rehearsal.yml` and, where the branch has it, `nightly-release-gate.yml` call the gate the same way. The jobs check out the test tree separately.
+The `uses:` line on the `main` branch of the `artifact-keeper` repo decides which commit of `release-gate.yml` runs, for every release line. `release-candidate.yml` is started by hand and refuses any ref but `main`, so a candidate for a maintenance line runs `main`'s copy too. The scheduled `nightly-release-gate.yml` also runs from `main` and calls the gate at the same commit for each line it tests.
+
+A release branch's own copy of the workflows can name another ref. That ref is used only by a run started from the branch or from a tag on it: `release.yml` on a prerelease tag (a stable tag has to be certified already, and then skips the gate), or `release-gate-rehearsal.yml` or `nightly-release-gate.yml` dispatched by hand there. The jobs check out the test tree separately.
 
 - An edit to an existing test script or DTF tier takes effect on the next run that checks out the branch holding it (a run with `tests_sha` stays on that commit).
-- An edit to `release-gate.yml` takes effect for a pinned branch only after its pin is bumped. For `release/1.11.x` it is live as soon as it is merged to `main` here. This includes naming a format script in a batch and naming a tier in a group.
-- An edit on `main` to a script that a job takes from its first checkout reaches every line whose gate calls that script as soon as it is merged, the pinned ones included. When `artifact-keeper` calls the gate, that checkout is the tip of `main`, not the pinned commit and not the release line's branch. The scripts are listed below.
+- An edit to `release-gate.yml` merged to `main` here changes the jobs of a candidate or a scheduled nightly, on any line, only once the pin on `artifact-keeper`'s `main` moves. This includes naming a format script in a batch and naming a tier in a group.
+- An edit on `main` to a script that a job takes from its first checkout reaches every line whose gate calls that script as soon as it is merged, without a pin bump. When `artifact-keeper` calls the gate, that checkout is the tip of `main`, not the pinned commit and not the release line's branch. The scripts are listed below.
 - A format script newly named in a batch on `main` is dropped from the audit lane at once, because that lane reads the batch list from the checked-out tree. Until the pin is bumped, the script runs in neither job on a pinned branch.
 - `format-tests-registration-check` also reads `release-gate.yml` from `main`, and it blocks. A batch entry on `main` that names a missing script, or one that is also in `tests/formats/audit-excluded.txt`, fails the next gate run before any pin bump.
 
