@@ -2101,6 +2101,13 @@ jobs:
             echo "Owner and mode of the files in /shared:"
             kubectl -n "${NS}" exec "${BACKEND_POD}" -c backend -- \
               ls -lan /shared 2>&1 | sed 's/^/  /' || true
+            # Waiver: a missing key does not fail the job.
+            #   reason:  a missing key is a warning until the Dependency-Track
+            #            findings check has data to assert on (#1096).
+            #   owner:   release-engineering
+            #   expires: 2027-02-01. Exit: vulnerability data is seeded in the
+            #            gate's Dependency-Track and a missing key becomes a
+            #            hard failure (#1096).
             echo "::warning::DTrack API key not provisioned within 180s; suite will skip DTrack subsuite."
             exit 0
           fi
