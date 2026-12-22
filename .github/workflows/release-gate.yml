@@ -1893,17 +1893,14 @@ jobs:
   security-tests:
     needs: deploy
     # BLOCKING (#2700). This suite is a hard release gate: it runs every
-    # security/*.sh test EXCEPT the single waivered Grype scan below, and any
-    # failure fails the release (wired into collect-results with the stricter
+    # security/*.sh test, and any failure fails the release (wired into collect-results with the stricter
     # `!= 'success'` predicate). continue-on-error was removed here: it used to
     # mask the ENTIRE 45-test suite so a real security regression could ride
     # through green (unfreeze-bar audit 2026-07-18, "the security suite cannot
     # fail a release").
     #
-    # The one genuinely-flaky test — test-scan-completes.sh — is carved out via
-    # `--exclude` and re-run soft in the `security-grype-scan-completes` job,
-    # which carries a NAMED WAIVER (owner + expiry). See that job for the
-    # rationale and the expiry. Nothing else in the suite is waivered.
+    # Nothing in the suite is excluded or waivered: test-scan-completes.sh, once
+    # a soft job of its own, runs here again.
     if: (inputs.test_suite == 'all' || inputs.test_suite == 'security') && (inputs.only_jobs == '' || contains(format(' {0} ', inputs.only_jobs), ' security-tests '))
     runs-on: ak-e2e-runners
     timeout-minutes: 20
@@ -2096,15 +2093,11 @@ jobs:
           echo "DEPENDENCY_TRACK_URL=${DTRACK_URL}" >> "$GITHUB_ENV"
           echo "DEPENDENCY_TRACK_API_KEY=${API_KEY}" >> "$GITHUB_ENV"
 
-      - name: Run security tests (blocking; waivered Grype scan excluded)
+      - name: Run security tests (blocking)
         run: |
           mkdir -p "$JUNIT_OUTPUT_DIR"
           chmod +x scripts/run-suite.sh
-          # test-scan-completes.sh is the single waivered Grype-flake; it runs
-          # soft in the security-grype-scan-completes job. Everything else here
-          # hard-gates the release.
           ./scripts/run-suite.sh --suite security \
-            --exclude test-scan-completes.sh \
             --run-id "${RUN_ID}"
 
       - name: Upload test results
@@ -2116,74 +2109,6 @@ jobs:
           # JSON breadcrumbs (e.g. scan-completes-final-resp.json) reach
           # the operator. With *.xml glob the dump dies silently and the
           # gate's failure rendering is a one-line message attribute.
-          path: /tmp/test-results/
-          if-no-files-found: ignore
-
-  # -------------------------------------------------------------------
-  # WAIVERED soft job: the one known-flaky Grype scan (#2700).
-  #
-  # test-scan-completes.sh asserts a scan reaches `completed` cleanly. Grype on
-  # some backend image lines fails deterministically because the vulnerability
-  # DB is not pre-seeded in the Dockerfile and the network-restricted ARC runner
-  # pods cannot fetch grype.anchore.io at scan time. The quality gate is
-  # LAST-scanner-wins (policy_service reads LIMIT 1 ORDER BY created_at DESC), so
-  # Trivy success satisfies block_unscanned; the practical security posture is
-  # unaffected. Grype image-scan EFFICACY is still hard-gated elsewhere by the
-  # blocking `pinned-cve-image-gate` (alpine:3.4 canary, per-scanner floor), so
-  # this waiver does NOT create a Grype blind spot.
-  #
-  # NAMED WAIVER
-  #   owner:   release-engineering (@brandon.geraci)
-  #   reason:  Grype vuln-DB not pre-seeded in backend image; ARC runners are
-  #            network-restricted and cannot fetch grype.anchore.io at scan time.
-  #   tracked: artifact-keeper#1001 (pre-seed Grype DB in Dockerfile)
-  #   expires: 2026-10-01  --  on/after this date, either land #1001 and delete
-  #            this job (folding test-scan-completes.sh back into the blocking
-  #            security-tests suite by dropping the --exclude), or re-justify and
-  #            extend the expiry in a PR. Do NOT let it drift silently.
-  # -------------------------------------------------------------------
-  security-grype-scan-completes:
-    needs: deploy
-    # WAIVER (expires 2026-10-01, artifact-keeper#1001): soft by design so the
-    # documented Grype-DB flake cannot block a release. Excluded from the
-    # collect-results blocking predicate; its outcome is shown in the summary.
-    continue-on-error: true
-    if: (inputs.test_suite == 'all' || inputs.test_suite == 'security') && (inputs.only_jobs == '' || contains(format(' {0} ', inputs.only_jobs), ' security-grype-scan-completes '))
-    runs-on: ak-e2e-runners
-    timeout-minutes: 20
-    env:
-      BASE_URL: ${{ needs.deploy.outputs.backend_url }}
-      RUN_ID: ${{ needs.deploy.outputs.run_id }}
-      ADMIN_PASS: TestRunner!2026secure
-      JUNIT_OUTPUT_DIR: /tmp/test-results
-      RELEASE_GATE: '1'
-      # 300s: test-scan-completes.sh polls to SCAN_TIMEOUT=180; the default 120s
-      # wrapper would SIGKILL it before it writes JUnit XML. See security-tests.
-      TEST_TIMEOUT: '300'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: artifact-keeper/artifact-keeper-test
-
-      - name: Run the suite from the tests ref that matches the candidate's line
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BACKEND_TAG: ${{ inputs.backend_tag }}
-        run: scripts/switch-tests-ref.sh
-
-      - name: Run waivered Grype scan-completion test (soft)
-        run: |
-          mkdir -p "$JUNIT_OUTPUT_DIR"
-          chmod +x scripts/run-suite.sh
-          ./scripts/run-suite.sh --suite security \
-            --filter test-scan-completes.sh \
-            --run-id "${RUN_ID}"
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: junit-security-grype-scan-completes
           path: /tmp/test-results/
           if-no-files-found: ignore
 
@@ -2904,7 +2829,7 @@ jobs:
     # fails the harness self-test when any job that needs deploy (teardown
     # excepted) is neither listed here nor downstream of this job.
     needs: [deploy, format-tests, repo-tests, promotion-tests, rbac-tests, lifecycle-tests, webhook-tests, search-tests, platform-tests, auth-tests, security-tests, compatibility-tests,
-            admin-tests, real-flow-smoke, scan-completion-gate, scan-completion-gate-scaffolds-pending, sbom-correctness-gate, pinned-cve-gate, pinned-cve-image-gate, security-grype-scan-completes, pullthrough-tests,
+            admin-tests, real-flow-smoke, scan-completion-gate, scan-completion-gate-scaffolds-pending, sbom-correctness-gate, pinned-cve-gate, pinned-cve-image-gate, pullthrough-tests,
             cli-smoke, format-tests-audit]
     continue-on-error: true
     if: |
@@ -3046,68 +2971,8 @@ jobs:
   # measures. Skipping resilience because stress hit its error-rate
   # threshold loses signal on a different failure class.
   #
-  # PARTIALLY SOFT: NAMED WAIVER, storage leg only
-  # (artifact-keeper-test#338). restart left the waiver in #842. The waiver
-  # covers the storage SUITES (the test step's continue-on-error) and nothing
-  # else: the fault-injector detach steps around them are not soft, and a
-  # detach INFRA fails the leg and the gate.
-  #
-  # History: bafcb7a ("ci: make resilience tests non-blocking on ARC
-  # runners", 2026-03-23) put `continue-on-error: true` on this job's only
-  # test step but left the `needs.resilience-tests.result == 'failure' ||
-  # ... == 'cancelled'` clause in the collect-results predicate. A
-  # STEP-level continue-on-error swallows the step's `exit 1` and the job
-  # conclusion stays `success`, so `needs.resilience-tests.result` was
-  # never 'failure' and the predicate entry was inert. Every category
-  # reported green unconditionally across v1.7.0 and v1.7.1. (The comment
-  # block above the predicate is right that JOB-level continue-on-error
-  # does not change `needs.<job>.result` — that is a different case, and
-  # is exactly why the step-level one slipped through.)
-  #
-  # Evidence, 8 gate runs that reached this stage (#338 has the table):
-  #   crash / data / network — 0 failures in 6/6 healthy runs. They degrade
-  #     gracefully: unavailable kubectl operations call skip(), not fail().
-  #   restart — the SAME 3 of 5 scripts fail in EVERY run (test-full-reboot,
-  #     test-meilisearch-restart, test-pod-reschedule).
-  #   storage — test-pvc-remount fails in EVERY run.
-  #   (2 of the 8 runs failed everything at "backend not ready after 30s"
-  #    before doing any work; those runs already failed several genuinely
-  #    blocking suites, so they are not a resilience signal.)
-  #
-  # So crash/data/network are now GENUINELY BLOCKING — see the
-  # matrix-conditional continue-on-error on the test step below.
-  #
-  # restart is BLOCKING too since artifact-keeper-test#842: with the selector
-  # fix (#354) and the runner's deployments/scale grant, all 5 restart
-  # scripts passed with 0 failures and 0 skips in two narrow resilience runs
-  # (43966241690, 43976602208, backend sha-15e1a48). storage stays waived until
-  # its fault suites, real since #842 (EROFS remount, ENOSPC tmpfs), have a
-  # clean record of their own.
-  #
-  # KNOWN GAP, stated plainly: storage stays soft. What kept restart and
-  #   storage soft was infra debt plus a real harness bug, not product
-  #   regressions:
-  #   1. FIXED: the ARC runner ServiceAccount could not patch deployments/scale
-  #      in the ephemeral namespace, so test-full-reboot.sh could not scale the
-  #      backend. ClusterRole arc-e2e-runner now grants deployments/scale, and
-  #      test-full-reboot.sh passed in every run cited above.
-  #   2. FIXED (artifact-keeper-test#354): the harness selected backend pods
-  #      with `-l app=artifact-keeper-backend`, a label the chart never set,
-  #      so kills were vacuous and readiness waits skipped. Selection now
-  #      lives in tests/lib/k8s.sh on app.kubernetes.io/component=<name>, and
-  #      a selector that matches nothing aborts the script as INFRA (exit 11).
-  #   3. FIXED (artifact-keeper-test#354): "Meilisearch did not recover" was
-  #      the same defect. The stack runs OpenSearch, so the meilisearch
-  #      selector matched nothing; the test is now test-opensearch-restart.sh.
-  # Selector fix (2) will likely surface MORE failures, including in the
-  # now-blocking legs, because it also makes some currently-vacuous PASSes
-  # real. That is intended. Nothing here is fixed by this waiver; storage is
-  # simply no longer pretending to be a gate.
-  #   owner:   release-engineering (@brandon.geraci)
-  #   expires: 2026-12-01. Exit criterion: two more clean storage runs (every
-  #            storage script green, no INFRA), then drop continue-on-error
-  #            and the storage case from the step. Otherwise re-justify this
-  #            waiver in a PR by that date.
+  # BLOCKING for every category. The storage category is blocking again since
+  # 2026-12-21, when its named waiver (artifact-keeper-test#338) was removed.
   # -------------------------------------------------------------------
   resilience-tests:
     needs: [deploy, stress-tests]
@@ -3180,14 +3045,6 @@ jobs:
         run: '"${K8S_LIB_DIR}/resilience-fault-injector-detach.sh"'
 
       - name: Run ${{ matrix.category }} resilience tests
-        # Soft for the waived storage leg ONLY (artifact-keeper-test#338;
-        # restart left the waiver in #842).
-        # crash, restart, data and network evaluate to false here, so a failure in
-        # those categories fails the step, fails the matrix leg, sets
-        # needs.resilience-tests.result to 'failure', and blocks the gate
-        # via the clause in collect-results. Do not widen this back to a
-        # bare `true` — that is the bug this replaces.
-        continue-on-error: ${{ matrix.category == 'storage' }}
         run: |
           mkdir -p "$JUNIT_OUTPUT_DIR"
           FAILED=0
@@ -3200,14 +3057,7 @@ jobs:
             fi
           done
           if [ "$FAILED" -gt 0 ]; then
-            case "${{ matrix.category }}" in
-              storage)
-                echo "::warning::${FAILED} resilience test(s) failed in ${{ matrix.category }} (non-blocking: named waiver, artifact-keeper-test#338)"
-                ;;
-              *)
-                echo "::error::${FAILED} resilience test(s) failed in ${{ matrix.category }} (BLOCKING - this fails the release gate)"
-                ;;
-            esac
+            echo "::error::${FAILED} resilience test(s) failed in ${{ matrix.category }} (BLOCKING - this fails the release gate)"
             exit 1
           fi
 
@@ -3465,8 +3315,8 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 71 legs plus dtf-advisory's 16 (artifact-keeper-test#856; recounted
-      # for artifact-keeper#6754).
+      # 72 legs plus dtf-advisory's 15 (artifact-keeper-test#856; recounted
+      # for artifact-keeper-test#1085).
       max-parallel: 30
       matrix:
         include:
@@ -4141,6 +3991,15 @@ jobs:
           # #5856). Same 1.12.0-only rule. Required.
           - group: fixes-1.12.0-backup-fresh-server
             tiers: backup-restore-fresh-server
+          # 1.12.0 backfill (artifact-keeper-test#763): MCP publish takes exact
+          # npm versions, a Virtual backing fills through its walk's Remote,
+          # a publish right after a pull-through is not left resolving (#5549,
+          # #5537, #5702). It is no longer timing-dependent: #5702 is closed,
+          # and on a fixed backend the publish waits for the in-flight fill.
+          # 1.11.x has no MCP Registry, so a 1.11.x candidate runs it as NOT
+          # ON THIS LINE. Local containers only, so required.
+          - group: mcp-1.12.0
+            tiers: mcp-publish-resolve-1120
           # 1.12.4 (artifact-keeper#5643): a PyPI Remote's proxy 502 names the
           # upstream's status in X-AK-Upstream-Status, and PEP 691
           # negotiation reads q-values and the `latest` alias
@@ -4519,6 +4378,11 @@ jobs:
   #              authenticated DB pull (TRIVY_USERNAME/TRIVY_PASSWORD)
   #              plus the org DB mirror; once it holds green across a
   #              few releases, promote it into the required matrix.
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote into the required matrix (with the
+  #              adapter env it needs: the adapter image, DB repository and DB
+  #              credentials, which dtf-gate does not set today) once it holds
+  #              green across a few releases.
   #   heavy-topology (migration, native-client, format-conformance,
   #                   mcp-registry):
   #     reason:  external upstreams (Nexus JVM boot, fedora/apt/docker
@@ -4528,30 +4392,59 @@ jobs:
   #              load (deploy-test/ARCHITECTURE.md section 7). mcp-registry
   #              is new (artifact-keeper#5253); promote it after it holds
   #              green on two candidates.
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote mcp-registry after it holds green on two
+  #              candidates. The other three tiers: promote into dtf-gate
+  #              after two consecutive green candidates on every active
+  #              line, or re-justify in a PR.
   #   scanning (inline-scan-fail-open-2954, inline-scan-proxy-pypi-2954,
   #             scan-verdict-dbversion):
   #     reason:  scan-on-proxy over a real https://pypi.org Remote plus the
   #              adapter's Trivy DB pull; a pypi.org or ghcr hiccup is not a
   #              statement about the candidate. inline-scan-hosted-gate-2954
   #              needs no network and is required (regressions-data).
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote into dtf-gate (with the adapter env
+  #              it needs: the adapter image, DB repository and DB
+  #              credentials, which dtf-gate does not set today) after two
+  #              consecutive green candidates on every active line, or
+  #              re-justify in a PR.
   #   external-clients (signing, age-gate-repo-admin):
   #     reason:  signing installs alpine-sdk from the Alpine CDN inside its
   #              apk client; age-gate-repo-admin proxies is-odd from
   #              registry.npmjs.org. Both are green on main.
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote into dtf-gate after two consecutive green
+  #              candidates on every active line, or re-justify in a PR.
   #   clients-1.11.0 (debian-flat-remote, conan-protocol-1-11,
   #                   native-client-modules-and-lfs):
   #     reason:  real clients installed from the public internet at run
   #              time: rpm-build from the Fedora mirrors, conan from
   #              pypi.org, git-lfs from the Alpine CDN. Green on main.
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote into dtf-gate after two consecutive green
+  #              candidates on every active line, or re-justify in a PR.
   #   scanner-server (trivy-server-mode):
   #     reason:  the trivy server sidecar downloads the Trivy DB (~70 MB)
   #              from ghcr at start; its red/green axis is the scanner
   #              adapter image, not the backend. Green on main with the
   #              published adapter :1.
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote into dtf-gate (with the adapter env
+  #              it needs: the adapter image, DB repository and DB
+  #              credentials, which dtf-gate does not set today) after two
+  #              consecutive green candidates on every active line, or
+  #              re-justify in a PR.
   #   scanner-adapter-1.12.0 (image-scan-adapter-resubmit):
   #     reason:  the scanner-adapter sidecar downloads the Trivy DB from
   #              ghcr on its first scan, like supply-chain. Green on main
   #              with the published adapter :1.
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote into dtf-gate (with the adapter env
+  #              it needs: the adapter image, DB repository and DB
+  #              credentials, which dtf-gate does not set today) after two
+  #              consecutive green candidates on every active line, or
+  #              re-justify in a PR.
   #   scanner-adapter-features-1.12.0 (scanner-adapter-on-demand,
   #     scanner-adapter-cache-partition, scanner-adapter-max-image-size,
   #     scanner-adapter-fair-queue):
@@ -4562,6 +4455,11 @@ jobs:
   #              candidate's adapter (inputs.scanner_adapter_tag, default
   #              backend_tag), not the published :1. New in 1.12.0; promote
   #              it after it holds green on two candidates.
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote into dtf-gate (with the adapter env
+  #              it needs: the adapter image, DB repository and DB
+  #              credentials, which dtf-gate does not set today) after it
+  #              holds green on two candidates.
   #   sbom-license-trivy-1.12.4 (sbom-license-expression-trivy):
   #     reason:  scanners.trivy, so the adapter downloads the Trivy DB from
   #              ghcr, like scan-grading-trivy-1.12.3 below; it cannot run
@@ -4596,13 +4494,32 @@ jobs:
   #     expires: 2027-02-01 — on/after this date either promote the leg
   #              into dtf-gate (with the adapter env it needs) or
   #              re-justify the waiver in a PR.
-  #   mcp-1.12.0 (mcp-publish-resolve-1120):
-  #     reason:  the #5702 case (20 publishes straight after a pull-through)
-  #              races the catalog commit; it is discriminating on the
-  #              image before the fix but timing-dependent. Green on main.
-  #   owner:   release-engineering
-  #   expires: 2026-10-01 — on/after this date either promote the leg
-  #            into dtf-gate or re-justify the waiver in a PR.
+  #   lifecycle-1.13.0-lc3-pending (lifecycle-oci-held-child,
+  #     gradle-delete-stored-metadata):
+  #     reason:  advisory until the backend PR merges (artifact-keeper#6588,
+  #              #6333).
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: once the backend PR merges, move both tiers
+  #              to dtf-gate's fixes-1.13.0-robustness.
+  #   tls-pqc-1.13.0 (tls-pqc-provider):
+  #     reason:  advisory by design: it records the native-tls groups, which
+  #              follow the linked OpenSSL rather than the backend's settings.
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote into dtf-gate after two consecutive
+  #              green candidates on every active line, or re-justify in a PR.
+  #   conda-scale-1.13.0 (conda-client-acceptance, conda-package-http):
+  #     reason:  the Range cases of conda-package-http are red on main until
+  #              the backend fix merges (artifact-keeper#4183).
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote into dtf-gate after two consecutive
+  #              green candidates on every active line, or re-justify in a PR.
+  #   conda-fleet-1.13.0 (conda-fleet-3k):
+  #     reason:  the #4189 perf gate; advisory until artifact-keeper#6607
+  #              makes the fleet succeed.
+  #     owner:   release-engineering
+  #     expires: 2027-03-15. Exit: promote into dtf-gate once
+  #              artifact-keeper#6607 makes the fleet succeed and three gate
+  #              runs are green.
   #
   # INFRA vs product FAIL (artifact-keeper-test#378). Job-level
   # continue-on-error cannot see exit codes, so on its own it showed a
@@ -4657,13 +4574,6 @@ jobs:
           # Trivy DB from ghcr). Red on every 1.11.x image.
           - group: scanner-adapter-1.12.0
             tiers: image-scan-adapter-resubmit
-          # 1.12.0 backfill (artifact-keeper-test#763): MCP publish takes exact
-          # npm versions, a Virtual backing fills through its walk's Remote,
-          # a publish right after a pull-through is not left resolving (#5549,
-          # #5537, #5702). The #5702 case is timing-dependent, so advisory.
-          # 1.11.x has no MCP Registry.
-          - group: mcp-1.12.0
-            tiers: mcp-publish-resolve-1120
           # 1.12.0 wave 2 (test#786, #788, #789, #791): an adapter started on
           # demand is waited for and its scan routes take the backend's token
           # (#5945, #5948), registry partition mode keeps one registry host's
@@ -4842,7 +4752,7 @@ jobs:
     # verdict never sees it: a veto nobody voted for
     # (artifact-keeper-test#359). Pinned by
     # scripts/selftest-release-gate-verdict.sh.
-    needs: [version-set-integrity, clean-install-smoke, clean-install-smoke-with-deps, chart-upgrade-smoke, deploy, real-flow-smoke, cli-smoke, scan-completion-gate, sbom-correctness-gate, pinned-cve-gate, pinned-cve-image-gate, format-tests, format-tests-audit, format-tests-registration-check, security-tests, security-grype-scan-completes, pullthrough-tests, compatibility-tests, repo-tests, promotion-tests, rbac-tests, lifecycle-tests, webhook-tests, search-tests, platform-tests, auth-tests, admin-tests, stress-tests, resilience-tests, build-dtf-probes, dtf-gate, dtf-advisory]
+    needs: [version-set-integrity, clean-install-smoke, clean-install-smoke-with-deps, chart-upgrade-smoke, deploy, real-flow-smoke, cli-smoke, scan-completion-gate, sbom-correctness-gate, pinned-cve-gate, pinned-cve-image-gate, format-tests, format-tests-audit, format-tests-registration-check, security-tests, pullthrough-tests, compatibility-tests, repo-tests, promotion-tests, rbac-tests, lifecycle-tests, webhook-tests, search-tests, platform-tests, auth-tests, admin-tests, stress-tests, resilience-tests, build-dtf-probes, dtf-gate, dtf-advisory]
     if: always()
     # Result rollup only: aggregates needs[].result and downloads JUnit
     # artifacts. No cluster access. Runs on a hosted runner so a
@@ -4870,11 +4780,11 @@ jobs:
         # job-level continue-on-error jobs in this job's needs;
         # scripts/selftest-release-gate-verdict.sh enforces that.
         run: |
-          ADVISORY_JOBS=" cli-smoke format-tests-audit security-grype-scan-completes stress-tests dtf-advisory "
+          ADVISORY_JOBS=" cli-smoke format-tests-audit stress-tests dtf-advisory "
           required_rows=""
           advisory_rows=""
 
-          for job in version-set-integrity clean-install-smoke clean-install-smoke-with-deps chart-upgrade-smoke deploy real-flow-smoke cli-smoke scan-completion-gate sbom-correctness-gate pinned-cve-gate pinned-cve-image-gate format-tests format-tests-audit format-tests-registration-check repo-tests promotion-tests rbac-tests lifecycle-tests webhook-tests search-tests platform-tests auth-tests admin-tests security-tests security-grype-scan-completes pullthrough-tests compatibility-tests stress-tests resilience-tests build-dtf-probes dtf-gate dtf-advisory; do
+          for job in version-set-integrity clean-install-smoke clean-install-smoke-with-deps chart-upgrade-smoke deploy real-flow-smoke cli-smoke scan-completion-gate sbom-correctness-gate pinned-cve-gate pinned-cve-image-gate format-tests format-tests-audit format-tests-registration-check repo-tests promotion-tests rbac-tests lifecycle-tests webhook-tests search-tests platform-tests auth-tests admin-tests security-tests pullthrough-tests compatibility-tests stress-tests resilience-tests build-dtf-probes dtf-gate dtf-advisory; do
             status="skipped"
             case "$job" in
               version-set-integrity) status="${{ needs.version-set-integrity.result }}" ;;
@@ -4901,7 +4811,6 @@ jobs:
               auth-tests) status="${{ needs.auth-tests.result }}" ;;
               admin-tests) status="${{ needs.admin-tests.result }}" ;;
               security-tests) status="${{ needs.security-tests.result }}" ;;
-              security-grype-scan-completes) status="${{ needs.security-grype-scan-completes.result }}" ;;
               pullthrough-tests) status="${{ needs.pullthrough-tests.result }}" ;;
               compatibility-tests) status="${{ needs.compatibility-tests.result }}" ;;
               stress-tests) status="${{ needs.stress-tests.result }}" ;;
@@ -4959,11 +4868,7 @@ jobs:
         # 'skipped' outcome cannot mask a security regression -- guarded by the
         # suite-selection condition so a partial non-security invocation
         # (inputs.test_suite != 'all'/'security'), where the job legitimately
-        # skips, still passes. The single known-flaky Grype scan was carved out
-        # into the soft, WAIVERED security-grype-scan-completes job (owner +
-        # expiry 2026-10-01, artifact-keeper#1001), which stays OFF this
-        # predicate. Grype image-scan efficacy remains hard-gated by
-        # pinned-cve-image-gate.
+        # skips, still passes.
         #
         # stress-tests, format-tests-audit, and cli-smoke are
         # intentionally excluded (continue-on-error: true, named waivers or
@@ -5000,16 +4905,10 @@ jobs:
         # When the input is true, a failure or cancellation DOES block
         # the release.
         #
-        # resilience-tests is a PARTIAL gate. Its clause below is real, but
-        # it only bites for the crash, data and network matrix legs: the
-        # job's test step carries a matrix-conditional continue-on-error
-        # that stays true for restart and storage under a named waiver
-        # (artifact-keeper-test#338; owner + expiry are on that job). Note
-        # this is a STEP-level continue-on-error, which — unlike the
-        # job-level case discussed above — DOES suppress the leg's failure
-        # and therefore the job result. Until bafcb7a's bare
-        # `continue-on-error: true` was narrowed, that suppression applied
-        # to all five legs and made this clause dead.
+        # resilience-tests is BLOCKING for all five categories. Do not put a
+        # STEP-level continue-on-error on its test step: unlike the job-level
+        # case, that suppresses the leg's failure and therefore the job
+        # result, and makes the clause below dead.
         #
         # pullthrough-tests (artifact-keeper-test#359) is BLOCKING with the
         # strict form, guarded by its suite selection (all/pullthrough).
@@ -5066,7 +4965,6 @@ jobs:
           echo "::error::Release gate FAILED - one or more required test suites did not pass"
           echo "Review the workflow summary above for details"
           echo "Note: stress-tests, format-tests-audit, and cli-smoke are non-blocking (named waivers or rationale on those jobs); their outcomes are shown in the summary but do not gate the release"
-          echo "Note: resilience-tests is blocking for the crash, data and network categories only; its restart and storage categories are non-blocking under a named waiver on that job (artifact-keeper-test#338)"
           exit 1
 
       # The subset verdict (scripts/gate-subset-verdict.sh): every selected

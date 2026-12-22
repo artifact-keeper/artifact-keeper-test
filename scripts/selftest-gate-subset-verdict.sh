@@ -77,7 +77,7 @@ sel_case 0 true  false "every dtf-gate group by name"              GATE_ONLY_JOB
 
 # ---------------------------------------------------------------------------
 echo "gate-subset-verdict.sh: judging a subset run"
-ALL_JOBS="$(printf '%s\n' "$script_loose" "$script_strict" cli-smoke format-tests-audit security-grype-scan-completes stress-tests dtf-advisory | sort -u)"
+ALL_JOBS="$(printf '%s\n' "$script_loose" "$script_strict" cli-smoke format-tests-audit stress-tests dtf-advisory | sort -u)"
 # needs <default result> [job=result ...] -> a toJSON(needs)-shaped object
 needs() {
   local def="$1"; shift

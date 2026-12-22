@@ -1,0 +1,35 @@
+name: Waiver Expiry
+
+# Fails when a gate waiver is past its expiry date. A waiver keeps a gate job
+# soft until a stated date, and without this check the date passes unnoticed.
+#
+# There is no path filter and there is a weekly run, because a waiver expires
+# when the calendar moves, not when a file changes. To clear a failure, promote
+# the job to blocking or move the date in a reviewed change.
+
+on:
+  pull_request:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: waiver-expiry-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  waiver-expiry:
+    name: No gate waiver is past its expiry date
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Run the checker self-test
+        run: bash scripts/selftest-check-waiver-expiry.sh
+
+      - name: Check waiver expiry dates
+        run: bash scripts/check-waiver-expiry.sh
