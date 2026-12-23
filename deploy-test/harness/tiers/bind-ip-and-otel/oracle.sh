@@ -192,7 +192,7 @@ case "$state" in
   exited*) ;;
   *) fail_g "unexpected backend state '${state}'";;
 esac
-docker logs "$BACKEND_CTR" 2>&1 | grep -q 'GRPC_BIND_IP' || fail_g "the startup error does not name GRPC_BIND_IP"
+docker logs "$BACKEND_CTR" 2>&1 | grep 'GRPC_BIND_IP' >/dev/null || fail_g "the startup error does not name GRPC_BIND_IP"
 finish_case "#2161: an invalid GRPC_BIND_IP does not fail startup"
 
 # =============================================================================
