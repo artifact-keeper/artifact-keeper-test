@@ -246,7 +246,7 @@ impl SamlResponseSpec {
         <saml:Subject>
             <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">{name_id}</saml:NameID>
             <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
-                <saml:SubjectConfirmationData{recipient_attr} NotOnOrAfter="{not_on_or_after}"/>
+                <saml:SubjectConfirmationData{in_response_to_attr}{recipient_attr} NotOnOrAfter="{not_on_or_after}"/>
             </saml:SubjectConfirmation>
         </saml:Subject>
         <saml:Conditions NotBefore="{not_before}" NotOnOrAfter="{not_on_or_after}">
@@ -309,6 +309,18 @@ impl SamlResponseSpec {
         let issue_instant = now.format("%Y-%m-%dT%H:%M:%SZ");
         let not_before = (now - chrono::Duration::minutes(5)).format("%Y-%m-%dT%H:%M:%SZ");
         let not_on_or_after = (now + chrono::Duration::minutes(5)).format("%Y-%m-%dT%H:%M:%SZ");
+        // The attacker copies the binding fields, so the signature is what
+        // refuses this assertion and not a missing Recipient.
+        let in_response_to_attr = self
+            .in_response_to
+            .as_deref()
+            .map(|v| format!(" InResponseTo=\"{}\"", xml_escape(v)))
+            .unwrap_or_default();
+        let recipient_attr = self
+            .recipient
+            .as_deref()
+            .map(|v| format!(" Recipient=\"{}\"", xml_escape(v)))
+            .unwrap_or_default();
         let group_values = attacker_groups
             .iter()
             .map(|g| format!("<saml:AttributeValue>{}</saml:AttributeValue>", xml_escape(g)))
@@ -320,7 +332,7 @@ impl SamlResponseSpec {
         <saml:Subject>
             <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">{name_id}</saml:NameID>
             <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
-                <saml:SubjectConfirmationData NotOnOrAfter="{not_on_or_after}"/>
+                <saml:SubjectConfirmationData{in_response_to_attr}{recipient_attr} NotOnOrAfter="{not_on_or_after}"/>
             </saml:SubjectConfirmation>
         </saml:Subject>
         <saml:Conditions NotBefore="{not_before}" NotOnOrAfter="{not_on_or_after}">
@@ -456,6 +468,9 @@ fn main() {
                 &arg(&m, "name-id"),
                 key_pem,
             );
+            // The ACS URL the assertion is issued for (SAML 2.0 Profiles 4.1.4.2:
+            // a bearer assertion must carry it).
+            spec.recipient = m.get("recipient").cloned();
             // optional groups on the signed assertion
             if let Some(g) = m.get("groups") {
                 spec.groups = if g.is_empty() {

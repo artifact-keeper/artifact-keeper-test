@@ -168,20 +168,19 @@ else
   fail "8 MiB upload HTTP ${CODE}, stored='${GOT}'" "${BODY:0:400}"
 fi
 
-begin_test "FIX #6276: (sandbox) a 40 MiB package exceeds the 32 MB memory cap: the guest traps, the upload is refused, nothing is stored"
+begin_test "FIX #6276: (sandbox) a 40 MiB package exceeds the 32 MB memory cap: refused with 413 before the guest runs, nothing is stored"
 gz_package "$W/40m.unitypackage" $((40 * 1024 * 1024))
 upload "Huge-9.0.0.unitypackage" "$W/40m.unitypackage"
 GOT="$(stored "Huge-9.0.0.unitypackage")"
-# The refusal must be the guest trapping inside the call, with the reason:
-# its allocator (cabi_realloc) cannot grow memory past the cap and aborts,
-# which is wasm `unreachable`. Not a plugin that never instantiated.
+# Since 1.13.4 (GHSA-qv9j-ffjx-mj3j) an upload larger than the plugin's memory
+# is refused while it is received, so it is never held in memory and the guest
+# never sees it. Before that the guest's allocator trapped on it.
 LOG="$(plugin_log "Huge-9.0.0.unitypackage")"
-if [ "${CODE:0:1}" != "2" ] && [ "$CODE" != "000" ] && [ -z "$GOT" ] \
-   && echo "$LOG" | grep -qF 'guest trapped (wasm trap: wasm `unreachable` instruction executed)' \
-   && docker logs "$BACKEND_CTR" 2>&1 | grep -F -A8 "Huge-9.0.0.unitypackage" | grep -qF 'cabi_realloc'; then
+if [ "$CODE" = "413" ] && echo "$BODY" | grep -qF 'PAYLOAD_TOO_LARGE' && echo "$BODY" | grep -qF "plugin" \
+   && [ -z "$GOT" ] && ! echo "$LOG" | grep -qF 'guest trapped'; then
   pass
 else
-  fail "40 MiB upload over a 32 MB plugin cap: HTTP ${CODE}, stored='${GOT}' (want a refusal, no row, and an unreachable trap from cabi_realloc in the log)" "log=${LOG:0:600}"
+  fail "40 MiB upload over a 32 MB plugin cap: HTTP ${CODE}, stored='${GOT}' (want 413 PAYLOAD_TOO_LARGE naming the plugin's limit, no row, and no guest call)" "${BODY:0:400} log=${LOG:0:600}"
 fi
 
 begin_test "FIX #6276: (sandbox) a guest that never returns is stopped by fuel on the call path: refused within seconds, trap reason fuel, nothing stored"

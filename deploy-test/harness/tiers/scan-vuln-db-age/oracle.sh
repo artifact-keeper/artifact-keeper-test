@@ -68,7 +68,7 @@ else
 fi
 
 begin_test "FIX #5177: the backend logs that the Trivy DB is stale"
-if docker logs "$BACKEND_CTR" 2>&1 | grep -q 'vulnerability database is older than SCAN_VULN_DB_MAX_AGE_HOURS'; then
+if docker logs "$BACKEND_CTR" 2>&1 | grep 'vulnerability database is older than SCAN_VULN_DB_MAX_AGE_HOURS' >/dev/null; then
   pass
 else
   fail "no stale-database warning in the backend log" "$(docker logs --tail 20 "$BACKEND_CTR" 2>&1 | tail -5)"
