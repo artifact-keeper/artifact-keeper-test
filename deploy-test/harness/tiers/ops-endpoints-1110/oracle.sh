@@ -273,7 +273,7 @@ case "$state" in
   exited*) ;;
   *) fail_g "unexpected backend state '${state}'";;
 esac
-docker logs "$BACKEND_CTR" 2>&1 | grep -q 'S3_PUBLIC_ENDPOINT' || fail_g "the startup error does not name S3_PUBLIC_ENDPOINT"
+docker logs "$BACKEND_CTR" 2>&1 | grep 'S3_PUBLIC_ENDPOINT' >/dev/null || fail_g "the startup error does not name S3_PUBLIC_ENDPOINT"
 finish_case "#4417: a malformed S3_PUBLIC_ENDPOINT does not abort startup"
 
 end_suite

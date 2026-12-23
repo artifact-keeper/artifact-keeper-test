@@ -190,17 +190,23 @@ note "admin Basic: jar ${FP_JAR}, simple index ${FP_IDX}, wheel ${FP_WHL}"
 finish_case "local Basic auth on the package routes is broken"
 
 # =============================================================================
-begin_test "CONTROL: a local account's username is never searched or bound in the directory"
+# With an SSO provider enabled a non-admin local account may not sign in with
+# its password. Since 1.13.4 (GHSA-jfxh-j4rh-4crg) the package routes follow the
+# web login in that; before, they still took the password.
+begin_test "CONTROL: a local account's username is never searched or bound in the directory, and its password is refused as at the web login"
 reset_case
+c0="$(curl -s -o "${W}/loclogin" -w '%{http_code}' --max-time 30 -X POST -H 'Content-Type: application/json' \
+  -d "$(jq -nc --arg u "$U_LOC" --arg p "$P_LOC" '{username:$u,password:$p}')" "${BASE}/api/v1/auth/login")"
 c1="$(basic "$U_LOC" "Wrong-$(rand_pw)" "/maven/${R_MVN}/${MVN_PATH}")"
 c2="$(basic "$U_LOC" "$P_LOC" "/maven/${R_MVN}/${MVN_PATH}")"
 sleep 1
 h="$(dir_hits "$U_LOC")"
-note "local ${U_LOC}: wrong password ${c1}, local password ${c2}; directory SRCH/BIND lines ${h}"
+note "local ${U_LOC}: web login ${c0}, wrong password ${c1}, local password ${c2}; directory SRCH/BIND lines ${h}"
 [ "$c1" = "401" ] || fail_g "a wrong password for the local account answered ${c1}, expected 401"
-[ "$c2" = "200" ] || fail_g "the local account's own password answered ${c2}, expected 200"
+[ "$c0" = "401" ] && grep -qF 'Local login is disabled when SSO is configured' "${W}/loclogin" || fail_g "the web login answered the local account ${c0}, expected 401 naming the SSO policy: $(head -c 200 "${W}/loclogin")"
+[ "$c2" = "401" ] || fail_g "the local account's own password answered ${c2} on a package route, expected 401 as at the web login"
 [ "$h" = "0" ] || fail_g "the directory saw the local account's username ${h} time(s)"
-finish_case "a local account's credential reached the directory"
+finish_case "a local account's credential reached the directory, or the package routes do not follow the web login's SSO policy"
 
 # =============================================================================
 begin_test "FIX #3830: a directory user with no local account fetches a Maven jar and a PyPI wheel with the directory password"

@@ -279,7 +279,8 @@ craft_probe() {
   rid="$(provider_request_id "$PROVIDER")"
   "$PROBE_BIN" craft --key "$PROVIDER_KEY" \
     --issuer "$IDP_ENTITY" --audience "$SP_ENTITY_ID" \
-    --request-id "$rid" --name-id "$nid" --case "$case" "$@" 2>/dev/null || true
+    --request-id "$rid" --name-id "$nid" --case "$case" \
+    --recipient "$ACS_URL" "$@" 2>/dev/null || true
 }
 
 # list_saml_provider_ids -> newline-separated UUID-shaped provider ids advertised
@@ -395,7 +396,8 @@ if [ -n "$PROVIDER" ] && [ "$PROVIDER" != "null" ]; then
     RID="$(provider_request_id "$PROVIDER")"
     SIGNED_B64="$("$PROBE_BIN" craft --key "$PROVIDER_KEY" \
       --issuer "$IDP_ENTITY" --audience "$SP_ENTITY_ID" \
-      --request-id "$RID" --name-id "$NID" --case positive --groups Developers 2>/dev/null)"
+      --request-id "$RID" --name-id "$NID" --case positive --groups Developers \
+      --recipient "$ACS_URL" 2>/dev/null)"
     if [ -z "$SIGNED_B64" ]; then
       fail "signer probe produced no signed assertion (craft failed)"
     else

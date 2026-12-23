@@ -257,7 +257,7 @@ else
   note "storage dir unwritable: /health -> ${CODE} storage.message='${STORAGE_MSG}'"
   [ "$STORAGE_MSG" = "Storage write failed" ] || fail_g "unwritable storage: message is '${STORAGE_MSG}', expected exactly 'Storage write failed'"
   grep -qi 'os error\|Permission denied' <<<"$BODY" && fail_g "the /health body carries OS error text"
-  if docker logs "$BACKEND_CTR" 2>&1 | grep -q 'Storage write failed.*Permission denied'; then
+  if docker logs "$BACKEND_CTR" 2>&1 | grep 'Storage write failed.*Permission denied' >/dev/null; then
     note "the OS error is in the backend log (server side)"
   else
     note "the OS error text was not found in the backend log (informational)"
