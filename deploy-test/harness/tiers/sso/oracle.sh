@@ -170,7 +170,8 @@ craft() { # craft <case> <name_id> <extra args...>
   local case="$1" nid="$2"; shift 2
   "$PROBE_BIN" craft --key "$KEYDIR/idp_key.pem" \
     --issuer "$IDP_ENTITY" --audience "$SP_ENTITY_ID" \
-    --request-id "$(request_id "$PROVIDER")" --name-id "$nid" --case "$case" "$@"
+    --request-id "$(request_id "$PROVIDER")" --name-id "$nid" --case "$case" \
+    --recipient "${BASE_URL}/api/v1/auth/sso/saml/${PROVIDER}/acs" "$@"
 }
 
 # =============================================================================
@@ -351,6 +352,54 @@ if [ -n "$KC_CERT_B64" ]; then
   fi
 else
   fail "could not extract Keycloak signing cert from its SAML descriptor"
+fi
+
+# The step above stops at Keycloak's door. This one signs in there with the
+# realm's test user and posts Keycloak's own signed Response back, so a check
+# that a real IdP does not meet fails here and not at a customer.
+begin_test "REAL IdP full login: the Keycloak user signs in and Keycloak's own signed Response yields 307 with a session"
+: > "$KEYDIR/jar"; : > "$KEYDIR/kcjar"
+KC_REALM="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fixtures/keycloak-realm.json"
+KC_LOC=$(curl -s -b "$KEYDIR/jar" -c "$KEYDIR/jar" -o /dev/null -w '%{redirect_url}' \
+  "${BASE_URL}/api/v1/auth/sso/saml/${KC_PROVIDER:-none}/login")
+curl -sL --max-time 30 -b "$KEYDIR/kcjar" -c "$KEYDIR/kcjar" -o "$KEYDIR/kc_login.html" "$KC_LOC" || true
+html_attr() { # html_attr <file> <form|SAMLResponse> -> the form's action / the field's value
+  python3 - "$1" "$2" <<'PY'
+import sys
+from html.parser import HTMLParser
+want, out = sys.argv[2], []
+class P(HTMLParser):
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if want == "form" and tag == "form": out.append(a.get("action", ""))
+        if want != "form" and tag == "input" and a.get("name", "").lower() == want.lower(): out.append(a.get("value", ""))
+P().feed(open(sys.argv[1], encoding="utf-8", errors="replace").read())
+print(out[0] if out else "")
+PY
+}
+KC_FORM=$(html_attr "$KEYDIR/kc_login.html" form)
+curl -s --max-time 30 -b "$KEYDIR/kcjar" -c "$KEYDIR/kcjar" -o "$KEYDIR/kc_resp.html" \
+  --data-urlencode "username=$(jq -r '.users[0].username' "$KC_REALM")" \
+  --data-urlencode "password=$(jq -r '.users[0].credentials[0].value' "$KC_REALM")" "$KC_FORM" || true
+KC_RESP=$(html_attr "$KEYDIR/kc_resp.html" SAMLResponse)
+ST=""
+[ -z "$KC_RESP" ] || ST=$(post_acs "$KC_PROVIDER" "$KC_RESP")
+if [ -z "$KC_RESP" ]; then
+  fail "Keycloak returned no SAMLResponse after the login (login url '${KC_LOC:0:120}', form '${KC_FORM:0:120}')" \
+       "$(head -c 400 "$KEYDIR/kc_resp.html" 2>/dev/null)"
+elif [ "$ST" = "307" ]; then
+  pass
+else
+  fail "a real Keycloak login must end in a session (got ${ST})" \
+       "$(docker logs --tail 40 "${BACKEND_CTR:-ak-dtf${DTF_SLOT:-1}-backend}" 2>&1 | grep -i saml | tail -3) $(printf '%s' "$KC_RESP" | base64 -d 2>/dev/null | grep -oE '<saml:SubjectConfirmationData[^>]*>' | head -1)"
+fi
+
+begin_test "REAL IdP replay: the same Keycloak Response a second time is refused 401"
+if [ "$ST" = "307" ]; then
+  ST2=$(post_acs "$KC_PROVIDER" "$KC_RESP")
+  if [ "$ST2" = "401" ]; then pass; else fail "a used Keycloak Response must be refused 401 (got ${ST2})"; fi
+else
+  fail "no completed Keycloak login to replay"
 fi
 
 # ---- discrimination summary (printed, not a gate) --------------------------

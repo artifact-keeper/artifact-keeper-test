@@ -118,10 +118,11 @@ except Exception:
     print("")
 PY
 }
-# saml_response RID NAMEID -> base64 signed Response answering RID
+# saml_response PID RID NAMEID -> base64 signed Response answering RID at PID's ACS
 saml_response() {
   "$SAML_PROBE" craft --key "$W/idp_key.pem" --case positive --issuer "$SAML_ISS" \
-    --audience artifact-keeper --request-id "$1" --name-id "$2" --groups Developers 2>/dev/null
+    --audience artifact-keeper --request-id "$2" --name-id "$3" --groups Developers \
+    --recipient "${SSO}/saml/$1/acs" 2>/dev/null
 }
 # acs JAR PID B64 TAG -> status; as get()
 acs() {
@@ -321,7 +322,7 @@ if [ "$SAML_OK" = "1" ]; then
   U_SV="dtf-bind-saml-ctl-${SUF}"
   JS="$(new_jar saml-ctl)"
   RID="$(saml_start "$JS" "$P_SAML" s-ctl-login)"
-  ST="$(acs "$JS" "$P_SAML" "$(saml_response "$RID" "$U_SV")" s-ctl-acs)"
+  ST="$(acs "$JS" "$P_SAML" "$(saml_response "$P_SAML" "$RID" "$U_SV")" s-ctl-acs)"
   LOC="$(hdr_location "$W/s-ctl-acs.hdr")"
   SHAPE="?"
   if [ "$ST" = "307" ] && [[ "$LOC" == /callback\?code=* ]] && has_session_cookie "$W/s-ctl-acs.hdr"; then
@@ -348,7 +349,7 @@ if [ "$SAML_OK" = "1" ]; then
   U_SA="dtf-bind-saml-a-${SUF}"
   JSA="$(new_jar saml-a)"; JSB="$(new_jar saml-b)"
   RID_A="$(saml_start "$JSA" "$P_SAML" s-a-login)"
-  B64_A="$(saml_response "$RID_A" "$U_SA")"
+  B64_A="$(saml_response "$P_SAML" "$RID_A" "$U_SA")"
 
   begin_test "FIX #5486: a signed SAML response for browser A's login POSTed to the ACS from browser B answers 303 to /auth/sso/complete and sets no cookie"
   ST="$(acs "$JSB" "$P_SAML" "$B64_A" s-b-acs)"
@@ -388,7 +389,7 @@ if [ "$SAML_OK" = "1" ]; then
   U_SC="dtf-bind-saml-cli-${SUF}"
   JSC="$(new_jar saml-cli)"
   RID_C="$(saml_start "$JSC" "$P_SAML" s-cli-login "client=cli")"
-  ST="$(acs - "$P_SAML" "$(saml_response "$RID_C" "$U_SC")" s-cli-acs)"
+  ST="$(acs - "$P_SAML" "$(saml_response "$P_SAML" "$RID_C" "$U_SC")" s-cli-acs)"
   CODE_SC="$(exch_code s-cli-acs)"
   CT="$(grep -i '^content-type:' "$W/s-cli-acs.hdr" | tr -d '\r' | head -1)"
   XN="$(exchange - "$CODE_SC" s-cli-x-nocookie)"

@@ -377,7 +377,7 @@ PY
 )"
 NAMEID="$(printf 'dtf-saml-%s-caf\xc3\xa9-\xc3\xbcber' "$SUF")"
 B64="$("$SAML_PROBE" craft --key "$W/idp_key.pem" --case positive --issuer "$SAML_ISS" --audience artifact-keeper \
-  --request-id "$RID" --name-id "$NAMEID" --groups "Caf$(printf '\xc3\xa9')-${SUF}" 2>/dev/null || true)"
+  --recipient "$BASE/api/v1/auth/sso/saml/${PID}/acs" --request-id "$RID" --name-id "$NAMEID" --groups "Caf$(printf '\xc3\xa9')-${SUF}" 2>/dev/null || true)"
 code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/x-www-form-urlencoded' \
   --data-urlencode "SAMLResponse=${B64}" "$BASE/api/v1/auth/sso/saml/${PID}/acs")"
 urow="$(psql_q "SELECT username || '|' || email FROM users WHERE auth_provider='saml' AND external_id='${NAMEID}'")"

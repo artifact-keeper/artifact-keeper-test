@@ -137,7 +137,7 @@ docker run -d --name "$SRV" --network "$NET" --network-alias dtf-trivysrv \
   || fail_g "start trivy server: $(head -c 300 "$W/srv.err")"
 ready=0
 for _ in $(seq 1 90); do
-  docker logs "$SRV" 2>&1 | grep -q "Listening 0.0.0.0:4954" && { ready=1; break; }
+  docker logs "$SRV" 2>&1 | grep "Listening 0.0.0.0:4954" >/dev/null && { ready=1; break; }
   sleep 2
 done
 [ "$ready" = 1 ] || fail_g "trivy server not listening within 180s (it downloads the vuln DB from ${TRIVY_DB_REPOSITORY:-ghcr.io/aquasecurity/trivy-db:2}): $(docker logs --tail 5 "$SRV" 2>&1 | tr '\n' ' ' | head -c 300)"
