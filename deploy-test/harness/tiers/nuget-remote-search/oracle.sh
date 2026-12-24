@@ -87,6 +87,25 @@ total_for(){
 
 echo "=== #3130 NuGet remote search: repo=$REPO upstream=$UPSTREAM ==="
 
+# #7488: follow the advertised links only when both stay on this mirror.
+audit_feed(){
+  local index page
+  index="$(curl -fsS --max-time 60 "$BASE/nuget/$REPO/v3/index.json" |
+    jq -er '.resources[] | select(."@type" == "VulnerabilityInfo/6.7.0") | ."@id"')" || return 1
+  [[ "$index" == "$BASE/nuget/$REPO/"* ]] || return 1
+  page="$(curl -fsS --max-time 60 "$index" |
+    jq -er '.[0] | select(."@name" == "base" and ."@updated" == "2026-01-01T00:00:00Z") | ."@id"')" || return 1
+  [[ "$page" == "$BASE/nuget/$REPO/"* ]] || return 1
+  curl -fsS --max-time 60 "$page" | jq -e '
+    .example[0] | .severity == 2 and .versions == "[1.0,2.0)" and .url == "https://example.org/advisory"
+  ' >/dev/null
+}
+if audit_feed; then
+  pass "#7488 (mirrored NuGet audit index and page)"
+else
+  fail "#7488" "missing or incorrect NuGet advisory data through the remote"
+fi
+
 # --- P1: the repo advertises SearchQueryService -------------------------------
 # AK advertising search but serving nothing is the shape of the bug, so pin the
 # advertisement explicitly rather than assuming it.
