@@ -1,0 +1,5 @@
+# Exercise Conda uploads with a three-second request deadline and a longer
+# progress window (artifact-keeper#6568, 1.13.0).
+PROFILES="storage.filesystem limits.conda-upload-timeout"
+ORACLE="oracle.sh"
+COVERS="6568"
