@@ -1,0 +1,7 @@
+# artifact-keeper#7051 (backend PR #7084)
+# Measure per-repository counter deltas on three warm GETs with a 403, a 404 and a valid checksum. Check the bytes, checksum header and unchanged origin request counts.
+COVERS="7051"
+PROFILES="storage.filesystem upstreams.mock-files"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
