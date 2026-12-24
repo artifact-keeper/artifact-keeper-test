@@ -3465,8 +3465,7 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 71 legs plus dtf-advisory's 16 (artifact-keeper-test#856; recounted
-      # for artifact-keeper#6754).
+      # 71 legs plus the advisory matrix (artifact-keeper-test#856).
       max-parallel: 30
       matrix:
         include:
@@ -4649,6 +4648,10 @@ jobs:
             tiers: signing age-gate-repo-admin
           - group: clients-1.11.0
             tiers: debian-flat-remote conan-protocol-1-11 native-client-modules-and-lfs
+          # Keep NuGet registration pages and package links distinct when feed bases overlap.
+          # Advisory until artifact-keeper#7086 merges (issue #7041).
+          - group: nuget-registration-prefixes-7041-pending
+            tiers: nuget-registration-prefixes
           - group: scanner-server
             tiers: trivy-server-mode
           # 1.12.0 backfill (artifact-keeper-test#767): an image scan lost to
