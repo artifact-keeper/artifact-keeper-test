@@ -1,0 +1,34 @@
+# DTF tier manifest: age-policy-listings-more  (artifact-keeper#7237)
+# Profile-set: filesystem + upstreams.mock-files (the oracle stores a Go
+# module's @v/list, @latest and zip, a Composer p2 document, a CRAN PACKAGES
+# and a Hex names index on the mock, served without Last-Modified, so the
+# Package Age Policy holds a non-listing file from its first fetch) +
+# client.go (a real `go list -m -versions` through the Remote).
+#
+# THE GAP (#7237)
+#   The #5933 exemption covered npm, PyPI, Maven and Cargo listings only. On a
+#   Go, Composer, RubyGems, Hex, Pub, Conan or CRAN Remote under the policy a
+#   listing without Last-Modified was held from its first fetch (#1771), so
+#   the Remote answered 409 for it and no version resolved, old ones included.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7237 PR)
+#   Go        @v/list and @latest answer 200 with the upstream bytes, and a
+#             real `go list -m -retracted -versions` lists both versions (main: 404
+#             "module not found", the Go handler reads the held list as a
+#             miss)
+#   Composer  p2/<vendor>/<package>.json answers 200 (main: 409)
+#   CRAN      src/contrib/PACKAGES answers 200 and lists the package
+#             (main: 409)
+#   Hex       names answers 200 with the upstream bytes (main: 409)
+#   CONTROL   the module zip, a package file, still answers 409
+#
+# Red: upstream main before the #7237 PR. Advisory in dtf-advisory's
+# agepolicy-listings-7237-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: under a minute. RATE_LIMIT_ENABLED=false: a few dozen calls
+# back to back.
+PROFILES="storage.filesystem upstreams.mock-files client.go"
+ORACLE="oracle.sh"
+COVERS="7237"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
