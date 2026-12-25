@@ -1,0 +1,18 @@
+# TLS module-registry front for the terraform-remote-module-outage tier.
+# See profiles/client.terraform-remote-modules.yml.
+{
+	admin off
+}
+
+tfr.dtf.local {
+	tls internal
+
+	handle /.well-known/terraform.json {
+		header Content-Type application/json
+		respond `{"modules.v1":"/terraform/tf-remote-7310/v1/modules/"}` 200
+	}
+
+	handle {
+		reverse_proxy backend:8080
+	}
+}
