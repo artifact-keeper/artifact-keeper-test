@@ -1,0 +1,29 @@
+# DTF tier manifest: age-gate-451-status  (artifact-keeper#7393)
+# Profile-set: filesystem.
+#
+# THE GAP (#7393)
+#   The 451 age_gate_blocked body was the same in every review state: no
+#   status field, and the message said "pending review" also after a
+#   reviewer rejected the version.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7393 PR)
+#   FIX       the tarball 451 of a held version carries status "pending"
+#   FIX       after the review is rejected, the same 451 carries status
+#             "rejected" and the message "Package version was rejected by a
+#             reviewer" (main: no status, still "pending review")
+#   FIX       after an approval turned back into a rejection, status
+#             "rejected" again
+#   CONTROL   the 451 keeps error age_gate_blocked, review_id, package,
+#             version and min_age_days, and the approved version downloads
+#
+# Egress: the npm Remote proxies registry.npmjs.org like age-gate-review-reopen
+# (`is-odd`, every version younger than the 3650 day threshold).
+#
+# Red: upstream main before the #7393 PR. Advisory in dtf-advisory's
+# age-gate-451-status-7393-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: a few seconds once the stack is up.
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+COVERS="7393"
+RATE_LIMIT_ENABLED="false"
