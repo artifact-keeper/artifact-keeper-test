@@ -139,4 +139,13 @@ for c in "${CASES[@]}"; do
   fi
 done
 
+begin_test "FIX #7151 (npm): a tarball whose global pax header carries a path is withheld under fail_closed (423 scan_identity_unestablished)"
+pull "${BASE_URL}/npm/${NPM}/dtf-gpax/-/dtf-gpax-1.0.0.tgz"
+d=$(golden_sha "npm/dtf-gpax/-/dtf-gpax-1.0.0.tgz")
+if [ "$ST" = "423" ] && [ "$(body_err)" = "scan_identity_unestablished" ] && [ "$(rows_for "$d")" = "0" ]; then
+  pass
+else
+  fail "status=${ST} scan='${SCAN}' body=$(snippet) rows=$(rows_for "$d") (200 clean means the global pax path was ignored)"
+fi
+
 end_suite
