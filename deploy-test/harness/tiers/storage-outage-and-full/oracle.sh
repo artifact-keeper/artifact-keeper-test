@@ -157,7 +157,16 @@ url_ivy() { echo "${BASE_URL}/ivy/${IVY}/com.example/sof_2.13/1.$1/jars/sof_2.13
 url_oci_post() { echo "${BASE_URL}/v2/${OCI}/img/blobs/uploads/?digest=$(digest_of "$1")"; }
 url_oci_get() { echo "${BASE_URL}/v2/${OCI}/img/blobs/$(digest_of "$1")"; }
 digest_of() { echo "sha256:$(sha256sum "${WORK}/obj-$1" | cut -d' ' -f1)"; }
-mkobj() { head -c 65536 /dev/urandom > "${WORK}/obj-$1"; }
+# The Go route takes a go.mod naming the module (#7409), so its object is one.
+# It is padded with comment lines to 64 KiB like the other objects: a go.mod
+# of a few bytes fits under the 1 KiB bucket quota, and whether MinIO then
+# refuses it depends on its usage cache, so the "full" Go case could get 201.
+mkobj() {
+  head -c 65536 /dev/urandom > "${WORK}/obj-$1"
+  { printf 'module example.com/sof%s\n' "$1"
+    od -An -tx1 -v -N32000 /dev/urandom | sed 's|^ *|// |'
+  } | head -c 65536 > "${WORK}/gomod-$1"
+}
 
 # The pushed image (img:v1) and its config blob (#5894).
 url_oci_blob() { echo "${BASE_URL}/v2/${1:-$OCI}/img/blobs/${OCI_CFG_DIGEST}"; }
@@ -235,7 +244,7 @@ put_all() {
   probe "${p}-gen" PUT "$(url_gen_put "$t")" -H "$a" --data-binary "@$f" &
   probe "${p}-mvn" PUT "$(url_mvn "$t")" -H "$a" --data-binary "@$f" &
   probe "${p}-oci" POST "$(url_oci_post "$t")" -H "$a" -H 'Content-Type: application/octet-stream' --data-binary "@$f" &
-  probe "${p}-go" PUT "$(url_go "$t")" -H "$a" --data-binary "@$f" &
+  probe "${p}-go" PUT "$(url_go "$t")" -H "$a" --data-binary "@${WORK}/gomod-$2" &
   probe "${p}-ivy" PUT "$(url_ivy "$t")" -H "$a" --data-binary "@$f" &
   wait
 }
@@ -260,9 +269,10 @@ all_put_ok() {
 }
 # all_get_ok PREFIX TAG: every download answered 200 with the exact bytes.
 all_get_ok() {
-  local r bad=""
+  local r want bad=""
   for r in gen mvn oci go ivy; do
-    if [ "$(code_of "$1-$r")" != "200" ] || ! same_bytes "$1-$r" "${WORK}/obj-$2"; then
+    want="${WORK}/obj-$2"; [ "$r" = go ] && want="${WORK}/gomod-$2"
+    if [ "$(code_of "$1-$r")" != "200" ] || ! same_bytes "$1-$r" "$want"; then
       bad="${bad}$(ev "$1-$r")"$'\n'
     fi
   done

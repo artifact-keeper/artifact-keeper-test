@@ -29,10 +29,22 @@ VER="v1.0.0"
 ZIP_STORED="${MOD}/${VER}/${VER}.zip"
 MOD_STORED="${MOD}/${VER}/go.mod"
 
-# The original and the "other" bytes for each file. The handler does not open
-# the zip, so random bytes stand in for a module zip.
-openssl rand 512 > "${WORK}/zip.a"
-openssl rand 512 > "${WORK}/zip.b"
+# mk_zip VERSION TEXT OUT: a module zip of ${MOD}@VERSION whose source file
+# carries TEXT, so another TEXT gives other bytes.
+mk_zip() {
+  python3 -I - "$MOD" "$1" "$2" "$3" <<'PY'
+import sys, zipfile
+mod, ver, text, out = sys.argv[1:]
+with zipfile.ZipFile(out, "w") as z:
+    z.writestr(f"{mod}@{ver}/go.mod", f"module {mod}\n\ngo 1.21\n")
+    z.writestr(f"{mod}@{ver}/x.go", f"package x // {text}\n")
+PY
+}
+
+# The original and the "other" bytes for each file, and the owner's v1.0.1.
+mk_zip "$VER" a "${WORK}/zip.a"
+mk_zip "$VER" b "${WORK}/zip.b"
+mk_zip v1.0.1 c "${WORK}/zip.c"
 printf 'module %s\n\ngo 1.21\n' "$MOD" > "${WORK}/mod.a"
 printf 'module %s\n\ngo 1.21\n\n// changed\n' "$MOD" > "${WORK}/mod.b"
 
@@ -110,7 +122,7 @@ if same_as "${VER}.zip" "${WORK}/zip.a" && same_as "${VER}.mod" "${WORK}/mod.a";
 else fail "zip: $(describe "${VER}.zip"); mod: $(describe "${VER}.mod")"; fi
 
 begin_test "CONTROL: the repository owner can publish v1.0.1 (the grant is live)"
-c="$(put "$OWNER_TOKEN" "v1.0.1.zip" "${WORK}/zip.b")"
+c="$(put "$OWNER_TOKEN" "v1.0.1.zip" "${WORK}/zip.c")"
 if [ "$c" = "201" ]; then pass; else fail "owner PUT v1.0.1.zip returned ${c}, want 201" "$(head -c 300 "${WORK}/putbody")"; fi
 
 # --- FIX a: the owner cannot delete a published version ----------------------

@@ -18,9 +18,10 @@
 # THE PATH
 # The handler runs with the zip body on POST /api/v1/formats/go/test (admin;
 # parse_metadata then validate, body {path, content, base64}). The native
-# PUT /go/{key}/<module>/@v/<ver>.zip stores the zip without reading go.mod
-# (its identity probe on the proxy side was already bounded); chunked uploads
-# call parse_metadata with an empty body. Both stay controls here.
+# PUT /go/{key}/<module>/@v/<ver>.zip read no go.mod before #7409 and reads it
+# under the same cap since (its identity probe on the proxy side was already
+# bounded); chunked uploads call parse_metadata with an empty body. Both stay
+# controls here.
 #
 # Oracle (oracle.sh, RELEASE_GATE=1):
 #   (FIX)     a module zip whose `module@version/go.mod` is 256 MiB of real
@@ -37,8 +38,10 @@
 #             is validated against the module's own go.mod (valid=true). RED on
 #             main: the nested module path is read and the zip is refused.
 #   (CONTROL) a normal module zip validates on both images with version v1.0.0;
-#             the native PUT of the normal zip and of the 256 MiB-go.mod zip
-#             answers 201 and both download byte for byte with no RSS growth;
+#             the native PUT of the normal zip answers 201 and downloads byte
+#             for byte; the native PUT of the 256 MiB-go.mod zip is refused
+#             naming the cap (400, since #7409) or stored byte for byte (201,
+#             before), with no RSS growth either way;
 #             /health stays 200 and the backend container never restarts.
 COVERS="6405"
 PROFILES="storage.filesystem"
