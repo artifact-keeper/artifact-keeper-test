@@ -1,0 +1,35 @@
+# DTF tier manifest: oci-virtual-remote-redirect  (artifact-keeper#7234)
+# Profile-set: S3 (MinIO) with presigned redirect downloads
+# (storage.s3 + storage.s3-presigned, S3_PUBLIC_ENDPOINT=127.0.0.1:${S3_PORT},
+# as in oci-presigned-redirect) + upstreams.mock-oci-classify (a raw-body OCI
+# upstream on 172.16.<slot>.83, only its `runnable` image is used, as in
+# oci-presign-remote-repair).
+#
+# THE GAP (#7234)
+#   A blob GET on a Remote OCI repository whose proxy cache holds a fresh copy
+#   answers 307 to a presigned object-store URL (#2894). The same blob asked
+#   for through a Virtual over that Remote streamed 200 through the backend:
+#   the Virtual's member walk only redirected Local members.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with artifact-keeper#7234's PR)
+#   CONTROL   a direct blob GET on the warmed Remote answers 307 to the public
+#             endpoint and the target serves the exact layer (main has this).
+#             HEAD through the Virtual is 200 with the real headers, never a
+#             redirect, and an anonymous GET on the Virtual is a 401.
+#   FIX       the blob GET through the Virtual answers 307 with
+#             Docker-Content-Digest, to the same object the direct Remote pull
+#             is signed for, and the target serves the exact layer (main: 200,
+#             the layer streamed by the backend).
+#
+# Red: upstream main before the #7234 PR. Advisory in dtf-advisory's
+# oci-virtual-remote-redirect-7234-pending until it merges, then required in
+# dtf-gate.
+#
+# RATE_LIMIT_ENABLED=false: RATE_LIMIT_PRESIGN_PER_MIN is not under test.
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: the mock upstream is on a private subnet.
+# Wall clock: about 30 s.
+COVERS="7234"
+PROFILES="storage.s3 storage.s3-presigned upstreams.mock-oci-classify"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
