@@ -16,8 +16,12 @@
 # The same packages with their manifest once are the controls: served 200
 # X-AK-Scan: clean on every image.
 #
+# npm `dtf-zblock` goes on after a single zero block, where tar-rs stops
+# and npm does not: withheld (423) like dtf-dup (artifact-keeper#7147).
+#
 # Red: ak-backend:1.11.8. Green: the fixed main and 1.11.x line images.
 PROFILES="storage.filesystem upstreams.mock-dup-entries"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
 UPSTREAM_ALLOW_PRIVATE_IPS="true"
+COVERS="7147"
