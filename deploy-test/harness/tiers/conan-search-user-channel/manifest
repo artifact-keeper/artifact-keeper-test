@@ -1,0 +1,29 @@
+# DTF tier manifest: conan-search-user-channel  (artifact-keeper#7279)
+# Profile-set: filesystem + client.conan (python:3.12-slim; the oracle installs
+# Conan 2 with pip and drives the real client against http://backend:8080).
+#
+# THE BUG (#7279): hosted Conan search matched the pattern against the name,
+#   `name/version` and the full `name/version@user/channel`, never against
+#   `name/version@user`. conan_server tries every prefix of the reference, so
+#   `conan list "pkg/*@user"` and a version range with a user, such as
+#   `pkg/[>=1.0]@user` (the client searches `pkg/*@user`), found nothing on a
+#   hosted repository.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7279 PR)
+#   after real uploads of dtfuc/1.0@dtfu/stable, dtfuc/1.1@dtfu and
+#   dtfuc/2.0@other/stable to a Local:
+#   (FIX)     `conan list "dtfuc/*@dtfu"` finds the two dtfu recipes on the
+#             Local and through a Virtual over it (main: 0 recipes)
+#   (FIX)     `conan graph info --requires "dtfuc/[>=1.0]@dtfu"` resolves
+#             dtfuc/1.1@dtfu from the Local (main: no version found)
+#   (CONTROL) `conan list "dtfuc/*@dtfu/stable"` finds only
+#             dtfuc/1.0@dtfu/stable, `"dtfuc/*@nobody"` finds nothing
+#
+# Red: upstream main before the #7279 PR. Advisory in dtf-advisory's
+# conan-uc-7279-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: about a minute, most of it the pip install of Conan 2.
+PROFILES="storage.filesystem client.conan"
+ORACLE="oracle.sh"
+COVERS="7279"
+RATE_LIMIT_ENABLED="false"
