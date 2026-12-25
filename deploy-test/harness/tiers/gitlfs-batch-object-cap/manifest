@@ -1,0 +1,28 @@
+# DTF tier manifest: gitlfs-batch-object-cap  (artifact-keeper#7163)
+# Profile-set: filesystem + client.gitlfs (alpine with git and git-lfs).
+#
+# THE GAP (#7163)
+#   The Git LFS batch looks up each object with its own query, and since
+#   #6757 an anonymous caller reaches the download batch on a public
+#   repository, so one unauthenticated request could name about ten thousand
+#   objects within the 1 MiB body cap.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7163 PR)
+#   FIX       an anonymous download batch of 1001 objects on a public
+#             repository answers 413 with Content-Type
+#             application/vnd.git-lfs+json, a message and no objects (main:
+#             200 listing all 1001)
+#   CONTROL   a real git push uploads an LFS object with credentials; the same
+#             anonymous batch with 1000 objects answers 200 listing 1000, the
+#             pushed object first with a download action; a real `git lfs
+#             pull` with no credential helper fetches the pushed bytes
+#
+# Red: upstream main before the #7163 PR. Advisory in dtf-advisory's
+# gitlfs-batch-cap-7163-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: under a minute once the client has installed git-lfs.
+# RATE_LIMIT_ENABLED=false: a handful of batch calls back to back.
+PROFILES="storage.filesystem client.gitlfs"
+ORACLE="oracle.sh"
+COVERS="7163"
+RATE_LIMIT_ENABLED="false"
