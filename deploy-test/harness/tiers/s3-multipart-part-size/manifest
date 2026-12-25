@@ -1,0 +1,40 @@
+# DTF tier manifest: s3-multipart-part-size  (artifact-keeper#6795)
+# Profile-set: storage.s3 (MinIO) plus storage.s3-multipart, which passes
+# S3_MULTIPART_PART_SIZE and S3_MULTIPART_MAX_IN_FLIGHT_PARTS (exported below)
+# through to the backend.
+#
+# THE ISSUE (#6795)
+# Streamed S3 uploads used 5 MiB parts with at most 4 in flight, both fixed in
+# the code, so one upload never had more than 20 MiB moving.
+#
+# THE FIX
+# S3_MULTIPART_PART_SIZE sets the smallest streamed part (clamped into 5 MiB to
+# 5 GiB, the part size still doubles from it every max_parts / 10 parts) and
+# S3_MULTIPART_MAX_IN_FLIGHT_PARTS the parts sent at once (clamped into 1 to
+# 16). Unset or unparsable keeps 5 MiB and 4. The backend logs the values it
+# uses at start-up.
+#
+# THE PRIMITIVE
+# As in s3-max-parts: a generic upload on an S3 repository streams the body
+# with put_stream, and the oracle reads the PutObjectPart calls of that
+# multipart upload from `mc admin trace --json` in the MinIO container.
+#   S3_MULTIPART_PART_SIZE=8388608, 40 MiB: five 8 MiB parts.
+#   unset (or main before the fix): eight 5 MiB parts.
+# Parts in flight are not observable from the trace without timing, so the
+# tier checks the value the backend reports at start-up, the unit tests cover
+# the cap itself.
+#
+# THE GATES
+#   (FIX)      a 40 MiB upload reaches MinIO as parts [8 8 8 8 8]. RED on main:
+#              [5 5 5 5 5 5 5 5].
+#   (FIX)      the backend logs `S3 multipart uploads configured` with
+#              part_size_mib=8 and max_in_flight=2. RED on main: no such line.
+#   (CONTROL)  the 40 MiB upload downloads byte-exact.
+#
+# RATE_LIMIT_ENABLED=false: a few large authenticated transfers.
+PROFILES="storage.s3 storage.s3-multipart"
+ORACLE="oracle.sh"
+COVERS="6795"
+RATE_LIMIT_ENABLED="false"
+export S3_MULTIPART_PART_SIZE=8388608
+export S3_MULTIPART_MAX_IN_FLIGHT_PARTS=2
