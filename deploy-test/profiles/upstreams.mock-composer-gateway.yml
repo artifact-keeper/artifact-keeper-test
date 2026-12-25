@@ -1,0 +1,68 @@
+# =============================================================================
+# profiles/upstreams.mock-composer-gateway.yml: a Composer upstream that builds
+# its archives on request (artifact-keeper#6767)
+# =============================================================================
+# Adds `mock-composer-gateway`, a stdlib-python server shaped like the October
+# CMS gateway: `packages.json` advertises `metadata-url` at the subpath
+# `/gateway/p2/%package%.json` (every `/p2/` at the host root 404s), and every
+# metadata document builds the archive again with a new sha1, published under a
+# new URL whose query string carries a signature. See
+# harness/tiers/composer-gateway-dist/fixtures/mock_composer_gateway.py.
+#
+# The overlay:
+#   * ADDS  `mock-composer-gateway` at 172.16.<slot>.72 on a per-slot
+#     172.16.<slot>.0/24 subnet (do not combine with another mock on that
+#     subnet), admitted by AK_SSRF_ALLOW_PRIVATE_CIDRS; the tier manifest sets
+#     UPSTREAM_ALLOW_PRIVATE_IPS=true for the fetch itself.
+#   * PUBLISHES its control endpoints on 127.0.0.1:${TRIVY_PORT} (the spare
+#     per-slot port) so the oracle can read builds and counters.
+#   * PATCHES backend onto that network.
+#
+# Required vars (run.sh exports them): DTF_SLOT, DTF_DIR, TRIVY_PORT.
+# =============================================================================
+services:
+  mock-composer-gateway:
+    image: python:3.12-slim
+    container_name: ak-dtf${DTF_SLOT}-mock-composer-gateway
+    command: ["python3", "/app/mock_composer_gateway.py"]
+    environment:
+      MOCK_PORT: "80"
+      MOCK_PACKAGE: "dtf/gw"
+    volumes:
+      - "${DTF_DIR}/harness/tiers/composer-gateway-dist/fixtures/mock_composer_gateway.py:/app/mock_composer_gateway.py:ro"
+    # SELinux-enforcing hosts refuse the bind-mounted fixture without this.
+    security_opt:
+      - label=disable
+    ports:
+      - "127.0.0.1:${TRIVY_PORT:?set TRIVY_PORT}:80"
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "python3 -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1/__readyz',timeout=2).read()==b'ok' else 1)\""
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    networks:
+      mockcomposergw:
+        ipv4_address: 172.16.${DTF_SLOT}.72
+
+  backend:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-composer-gateway:
+        condition: service_healthy
+    environment:
+      UPSTREAM_ALLOW_PRIVATE_IPS: "true"
+      AK_SSRF_ALLOW_PRIVATE_CIDRS: 172.16.${DTF_SLOT}.72/32
+    networks:
+      dtf: {}
+      mockcomposergw: {}
+
+networks:
+  mockcomposergw:
+    name: ak-dtf${DTF_SLOT}-mockcomposergw
+    ipam:
+      config:
+        - subnet: 172.16.${DTF_SLOT}.0/24
