@@ -4719,6 +4719,14 @@ jobs:
           # the linked OpenSSL rather than the backend's settings.
           - group: tls-pqc-1.13.0
             tiers: tls-pqc-provider
+          # 1.14.0 (artifact-keeper#6519, PR #6554): a migration with
+          # import_source_timestamps keeps a Nexus source's creation date and
+          # its last download as one marker row; off by default, conda targets
+          # untouched, a delta re-run over an unchanged source writes nothing.
+          # A scripted Nexus source, under a minute. Advisory until the backend
+          # PR merges.
+          - group: migration-1.14.0-pending
+            tiers: migration-source-timestamps
           # 1.13.0 conda at large-environment scale (artifact-keeper#4172).
           # conda-package-http (#4183): keep-alive and HTTP/2 through Caddy,
           # Content-Length, and Range/Accept-Ranges on the package route (the
