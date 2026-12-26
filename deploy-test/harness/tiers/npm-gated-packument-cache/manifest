@@ -1,0 +1,35 @@
+# DTF tier manifest: npm-gated-packument-cache (artifact-keeper#7400)
+# Profile-set: filesystem + a run-time-filled upstream (upstreams.mock-files:
+# the stdlib-python server on 172.16.<slot>.76 whose files the oracle writes
+# over a control API, and whose paths it can force to a status).
+#
+# THE BUG
+# One age-gated member turned the computed-packument cache off for a whole
+# npm Virtual (and a gated Remote never used it), so every metadata request
+# rebuilt the merge and ran the gate again: 124-193 ms per request for a 9 MB
+# packument instead of 2-11 ms.
+#
+# THE PRIMITIVES
+#   A Remote with the gate at 7 days (upstream_publish_time) and a 2 s TTL,
+#   and a plain Remote whose upstream has no such package, under a Virtual.
+#   The packument lists 1.0.0 (2020), 1.5.0 (7 days old in 75 s) and 2.0.0
+#   (published now). Once the TTL has passed the upstream path is forced to
+#   404, so the proxy cache deletes its copy (on_upstream_not_found=delete)
+#   and only the computed-packument cache can still answer.
+#
+# THE GATES
+#   (FIX)      with the upstream at 404, the Virtual's packument answers 200
+#              with 1.0.0 only, the document computed before (RED on main:
+#              every request recomputes, 404)
+#   (CONTROL)  must hold on BOTH images: the first packument lists 1.0.0 only;
+#              once 1.5.0 is 7 days old it is listed; an approval of 2.0.0
+#              lists it, a rejection withholds it again, and turning the gate
+#              off lists it
+#
+# RATE_LIMIT_ENABLED=false: a dozen calls back to back.
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: the mock upstream is on a private subnet.
+COVERS="7400"
+PROFILES="storage.filesystem upstreams.mock-files"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
