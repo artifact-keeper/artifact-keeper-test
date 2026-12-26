@@ -10,10 +10,12 @@
 #
 # Fixtures (mock_dup_entries.py), per format: `dtf-dup` 1.0.0 carries its
 # manifest twice, one copy naming dtf-dup 1.0.0 and the other another package;
-# `dtf-single` 1.0.0 carries it once.
+# `dtf-single` 1.0.0 carries it once. npm `dtf-twin` 1.0.0 carries its `main`
+# twice, byte for byte the same, once under `./` (artifact-keeper#6918).
 #
 # Green: the fixed main and 1.11.x line images. Red: ak-backend:1.11.8 (every
-# FIX case; every control passes on both).
+# FIX case; every control passes on both). The FIX #6918 case is red from
+# 1.11.9 (423) until the backend fix for artifact-keeper#6918.
 # =============================================================================
 set -uo pipefail
 # common.sh turns on errexit; every probe below is an assignment or a test, so
@@ -138,5 +140,14 @@ for c in "${CASES[@]}"; do
     fail "digest ${d}: ${n:-?} proxy_scan_results rows"
   fi
 done
+
+begin_test "FIX #6918 (npm): a tarball with a byte-identical ./ copy of one file is graded and served (200, X-AK-Scan: clean)"
+pull "${BASE_URL}/npm/${NPM}/dtf-twin/-/dtf-twin-1.0.0.tgz"
+want=$(golden_sha "npm/dtf-twin/-/dtf-twin-1.0.0.tgz")
+if [ "$ST" = "200" ] && [ "$SCAN" = "clean" ] && [ -n "$want" ] && [ "$BSHA" = "$want" ]; then
+  pass
+else
+  fail "status=${ST} scan='${SCAN}' body=$(snippet) (423 scan_identity_unestablished means identical copies are still refused)"
+fi
 
 end_suite
