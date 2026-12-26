@@ -666,7 +666,7 @@ case "$CMD" in
              lifecycle-oci-edges-retire-fanout lifecycle-oci-held-child \
              gradle-delete-stored-metadata oidc-display-name-and-logout wasm-plugin-replicas \
              migration-helm-oci \
-             oci-presign-remote-repair; do
+             oci-presign-remote-repair package-exceptions; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;
