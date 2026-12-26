@@ -1,0 +1,30 @@
+# DTF tier manifest: oci-index-platform-count
+# (artifact-keeper-web#1339, backend artifact-keeper#7519)
+# Profile-set: filesystem only.
+#
+# THE BUG
+# `docker buildx build --platform linux/amd64 --push` with the default
+# attestations pushes an image index of the `linux/amd64` manifest plus an
+# `unknown/unknown` attestation manifest. The Docker tag listing
+# (`group_by=docker_tag`) only said `is_index: true` for it, and the web
+# showed every index as multi-arch. The fix records each index child's
+# platform and whether it is an attestation, and the listing reports
+# `platform_count`, the distinct non-attestation platforms.
+#
+# THE PRIMITIVES
+#   POST /api/v1/repositories (local docker), as admin
+#   POST /v2/{repo}/{image}/blobs/uploads/?digest=, PUT /v2/.../manifests/{ref}
+#   GET  /api/v1/repositories/{repo}/artifacts?group_by=docker_tag
+#
+# Oracle (discriminating, RELEASE_GATE=1):
+#   (CONTROL) a plain image manifest tag is listed with `is_index` false,
+#             both index tags with `is_index` true
+#   (FIX)     the single-arch index with its attestation lists
+#             `platform_count` 1, the plain image 1
+#   (FIX)     the two-platform index with two attestations lists 2
+#
+# RATE_LIMIT_ENABLED=false: one login and ~20 back-to-back calls.
+COVERS="7519"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
