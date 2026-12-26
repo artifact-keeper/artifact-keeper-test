@@ -1,6 +1,7 @@
 # DTF tier manifest: terraform-origin-registry  (artifact-keeper#4356, PR #4357)
 # Profile-set: filesystem + client.terraform (caddy TLS terminator aliased as
-# tf.dtf.local in front of the backend, and the real hashicorp/terraform CLI).
+# tf.dtf.local in front of the backend, and the real hashicorp/terraform CLI)
+# + client.opentofu (the real tofu CLI, for the #7339 module case).
 #
 # THE FEATURE (#4356, merged as #4357 / cae32abe, milestone 1.12.0)
 # A hosted Terraform repository could not act as an OpenTofu/Terraform ORIGIN
@@ -59,7 +60,16 @@
 #             non-Terraform default repo; a private repo refuses anonymous
 #             callers on the document and the plain paths.
 #
+# PRIVATE MODULE INSTALL (artifact-keeper#7339)
+#   The backend is recreated with TERRAFORM_DEFAULT_REPO=<private repo>, a module
+#   is published there, and `tofu init` runs with an empty HOME (no netrc) and a
+#   CLI config holding only a `credentials` block for tf.dtf.local.
+#   (FIX)     the module is installed with the uploaded content. RED on 1.13.x
+#             images without the fix (the archive fetch answers 401).
+#   (CONTROL) the same init without credentials fails as unauthorized.
+#
 # RATE_LIMIT_ENABLED=false: ~60 calls back to back through one admin.
-PROFILES="storage.filesystem client.terraform"
+PROFILES="storage.filesystem client.terraform client.opentofu"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
+COVERS="7339"
