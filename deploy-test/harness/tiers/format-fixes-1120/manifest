@@ -61,10 +61,13 @@
 #   #5716 curation re-evaluate of a pattern rule `*a*a*a*a*a*a*a*a*b` against
 #     an 80-character all-`a` package name returns in < 2 s; red's
 #     backtracking glob runs past 20 s (the request is cut at 30 s).
+#   #6790 (artifact-keeper#7106, after 1.12.0) the same rdep publish carries
+#     rust_version 1.70.0 and its index line lists it as rust_version; red
+#     (every image before the fix) writes rust-version, which Cargo ignores.
 #
 # RATE_LIMIT_ENABLED=false: many quick API calls.
 PROFILES="storage.s3 upstreams.mock-files"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
 UPSTREAM_ALLOW_PRIVATE_IPS="true"
-COVERS="5227 5277 5278 5197 5198 5723 5739 5167 5267 5716"
+COVERS="5227 5277 5278 5197 5198 5723 5739 5167 5267 5716 6790"
