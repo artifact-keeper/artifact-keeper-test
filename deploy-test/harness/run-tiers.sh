@@ -8,7 +8,8 @@
 #
 #   run-tiers.sh --backend-image <img> <tier> [<tier> ...]
 #
-#   * pulls <img> up front (fail loud on a missing/unpullable candidate)
+#   * pulls <img> up front, retried through a registry blip (fail loud on a
+#     missing/unpullable candidate)
 #   * when <img> is digest-pinned (contains @sha256:), asserts after the pull
 #     that the local image's RepoDigests carry that exact digest, so the log
 #     PROVES the tiers ran the pinned bytes (mirror of the release-gate deploy
@@ -75,6 +76,8 @@ set -uo pipefail
 HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/exit_codes.sh
 source "${HARNESS_DIR}/lib/exit_codes.sh"
+# shellcheck source=lib/registry_retry.sh
+source "${HARNESS_DIR}/lib/registry_retry.sh"
 TESTS_REF="$(dtf_tests_ref "${HARNESS_DIR}/..")"
 # Created first, so a caller can tell this driver (#378) from an older one.
 if [ -n "${DTF_INFRA_TIERS_FILE:-}" ]; then
@@ -87,7 +90,7 @@ TIERS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --backend-image) BACKEND_IMAGE_ARG="$2"; shift 2 ;;
-    -h|--help) sed -n '2,71p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,72p' "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) echo "!! unknown argument: $1" >&2; exit 2 ;;
     *) TIERS+=("$1"); shift ;;
   esac
@@ -103,19 +106,25 @@ if [ ${#TIERS[@]} -eq 0 ]; then
 fi
 
 # --- Pull the candidate up front (fail loud, before any stack comes up) ------
+# Local/dev mode: a rig-built image (e.g. ak-backend:fix-XXXX) is not
+# pullable but is present in the local daemon, so a failed pull of a local
+# image is not retried. CI candidates are always registry refs: their pull is
+# retried through a ghcr.io blip, and an unpullable AND locally-absent ref is a
+# hard fail, an INFRA failure (exit 10) distinguishable from a tier failure.
+CANDIDATE_LOCAL_ONLY=0
+pull_candidate() {
+  docker pull "$1" && return 0
+  docker image inspect "$1" >/dev/null 2>&1 || return 1
+  CANDIDATE_LOCAL_ONLY=1
+}
 echo ">> pulling candidate image: ${BACKEND_IMAGE_ARG}"
-if ! docker pull "$BACKEND_IMAGE_ARG"; then
-  # Local/dev mode: a rig-built image (e.g. ak-backend:fix-XXXX) is not
-  # pullable but is present in the local daemon. CI candidates are always
-  # registry refs, so an unpullable AND locally-absent ref is a hard fail —
-  # and an INFRA failure (exit 10), distinguishable from a tier failure.
-  if docker image inspect "$BACKEND_IMAGE_ARG" >/dev/null 2>&1; then
-    echo ">> pull failed but the image exists locally; continuing (local/dev mode)"
-  else
-    echo "!! cannot pull candidate image '${BACKEND_IMAGE_ARG}' (and it does not exist locally)" >&2
-    echo "!! this is an INFRA failure (registry/auth), not a tier verdict" >&2
-    exit 10
-  fi
+if ! registry_retry "docker pull candidate" pull_candidate "$BACKEND_IMAGE_ARG"; then
+  echo "!! cannot pull candidate image '${BACKEND_IMAGE_ARG}' (and it does not exist locally)" >&2
+  echo "!! this is an INFRA failure (registry/auth), not a tier verdict" >&2
+  exit 10
+fi
+if [ "$CANDIDATE_LOCAL_ONLY" = 1 ]; then
+  echo ">> pull failed but the image exists locally; continuing (local/dev mode)"
 fi
 
 # --- Digest-parity assertion (only when the ref is digest-pinned) ------------
