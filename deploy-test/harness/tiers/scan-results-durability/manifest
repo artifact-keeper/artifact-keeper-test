@@ -67,12 +67,17 @@
 #     REPEATABLE READ snapshot was taken. Gated by default; DTF_GATE_5891=0
 #     turns it back into a KNOWN-RED pin (reported, never failed) for an image
 #     that predates #5898.
+#   (FIX #6794, fixed by artifact-keeper#7105) one ingest of 30 high findings
+#     (one batched INSERT, so they tie on severity and created_at), then five
+#     pages of GET /api/v1/security/scans/{id}/findings?per_page=7: 30 rows,
+#     30 distinct ids. Before the fix the listing had no unique last sort key
+#     and the pages overlapped while total stayed 30.
 #
 # NOT GATED: vuln_db_version (#5564) is not settable through the ingest; the
 # dedup-copy and expiry paths of #5153.
 #
 # RATE_LIMIT_ENABLED=false: ~100 API calls back to back.
-COVERS="5534 5564 5153 5006 5715 5891"
+COVERS="5534 5564 5153 5006 5715 5891 6794"
 PROFILES="storage.filesystem upstreams.mock-scan-formats"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
