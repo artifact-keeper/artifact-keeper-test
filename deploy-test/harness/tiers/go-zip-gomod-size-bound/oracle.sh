@@ -20,6 +20,7 @@ set +e
 BACKEND_CTR="${DB_CONTAINER%-db}-backend"
 SUF="${RUN_ID##*-}-$$"
 REPO="gomodcap-${DTF_SLOT:-x}-${SUF}"
+REPO_BIG="gomodcap-big-${DTF_SLOT:-x}-${SUF}"
 MOD="example.com/dtf/gomodcap${SUF//[^0-9]/}"
 VER="v1.0.0"
 BIG_MIB=256
@@ -118,16 +119,16 @@ ftest(){
   FT_VER="$(jq -r '.metadata.version // ""' "$WORK/ft.out" 2>/dev/null)"
   echo "-- POST /api/v1/formats/go/test $(basename "$1") ($(wc -c <"$1") B) -> ${FT_CODE} in ${FT_TIME}s, VmHWM +${FT_DHWM} kB: $(head -c 300 "$WORK/ft.out")"
 }
-# put ZIP -> HTTP status of the native PUT (as the admin), then GET compares
+# put_zip ZIP MODULE [REPO] -> HTTP status of the native PUT (as the admin)
 put_zip(){
   curl -s --max-time 120 -o "$WORK/put.out" -w '%{http_code}' -X PUT \
     -H "Authorization: Bearer ${ADMIN_TOKEN}" -H 'Content-Type: application/zip' \
-    --data-binary "@$1" "${BASE_URL}/go/${REPO}/${2}/@v/${VER}.zip" 2>/dev/null || echo 000
+    --data-binary "@$1" "${BASE_URL}/go/${3:-$REPO}/${2}/@v/${VER}.zip" 2>/dev/null || echo 000
 }
-get_same(){ # MODULE ZIP -> 0 when GET returns the same bytes
+get_same(){ # MODULE ZIP [REPO] -> 0 when GET returns the same bytes
   local c
   c="$(curl -s --max-time 60 -o "$WORK/got" -w '%{http_code}' -H "Authorization: Bearer ${ADMIN_TOKEN}" \
-    "${BASE_URL}/go/${REPO}/${1}/@v/${VER}.zip" 2>/dev/null)"
+    "${BASE_URL}/go/${3:-$REPO}/${1}/@v/${VER}.zip" 2>/dev/null)"
   [ "$c" = 200 ] && cmp -s "$WORK/got" "$2"
 }
 
@@ -144,6 +145,9 @@ command -v python3 >/dev/null 2>&1 || SETUP_ERR="python3 missing;"
 api_post "/api/v1/repositories" \
   "{\"key\":\"${REPO}\",\"name\":\"${REPO}\",\"format\":\"go\",\"repo_type\":\"local\",\"is_public\":false}" >/dev/null 2>&1 \
   || SETUP_ERR="${SETUP_ERR} create ${REPO} failed;"
+api_post "/api/v1/repositories" \
+  "{\"key\":\"${REPO_BIG}\",\"name\":\"${REPO_BIG}\",\"format\":\"go\",\"repo_type\":\"local\",\"is_public\":false}" >/dev/null 2>&1 \
+  || SETUP_ERR="${SETUP_ERR} create ${REPO_BIG} failed;"
 for k in normal big lying nested; do
   mkzip "$k" "$WORK/$k.zip" 2>"$WORK/mk.err" || SETUP_ERR="${SETUP_ERR} mkzip $k: $(head -c 200 "$WORK/mk.err");"
 done
@@ -218,16 +222,22 @@ ftest "$WORK/nested.zip"
 finish_case "the first */go.mod match wins over the module's own"
 
 # =============================================================================
-# CONTROL: the native upload path never reads go.mod
+# CONTROL: the native upload never inflates the go.mod
 # =============================================================================
-begin_test "CONTROL: the native PUT stores the ${BIG_MIB} MiB-go.mod zip as bytes (201, byte for byte) without inflating it"
+# Since artifact-keeper#7409 the native PUT reads the zip's go.mod, under the
+# same cap, and refuses this zip with 400. Before it the zip was stored as
+# bytes. Either way peak RSS must not grow.
+begin_test "CONTROL: the native PUT of the ${BIG_MIB} MiB-go.mod zip is refused naming the cap (400) or stored byte for byte (201), without inflating it"
 reset_case
 H1="$(hwm_kb)"
-c="$(put_zip "$WORK/big.zip" "${MOD}/big")"
+c="$(put_zip "$WORK/big.zip" "$MOD" "$REPO_BIG")"
 H2="$(hwm_kb)"
 note "PUT big.zip -> ${c}: $(head -c 200 "$WORK/put.out"); VmHWM +$(( ${H2:-0} - ${H1:-0} )) kB"
-[ "$c" = 201 ] || fail_g "native PUT answered ${c}, want 201"
-get_same "${MOD}/big" "$WORK/big.zip" || fail_g "GET did not return the uploaded bytes"
+case "$c" in
+  400) grep -q "maximum allowed size" "$WORK/put.out" || fail_g "the 400 does not name the size cap" ;;
+  201) get_same "$MOD" "$WORK/big.zip" "$REPO_BIG" || fail_g "GET did not return the uploaded bytes" ;;
+  *) fail_g "native PUT answered ${c}, want 400 or 201" ;;
+esac
 [ $(( ${H2:-0} - ${H1:-0} )) -lt "$RSS_SLACK_KB" ] || fail_g "the native PUT grew peak RSS by $(( ${H2:-0} - ${H1:-0} )) kB"
 finish_case "the native Go upload inflates the module zip"
 
