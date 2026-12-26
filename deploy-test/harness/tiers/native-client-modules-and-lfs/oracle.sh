@@ -10,6 +10,7 @@
 #         carry the caller's Authorization, batch answers Cache-Control: no-store
 #   #4528 a NuGet Remote's flat-container download lowercases the whole path
 #   #4476 a Maven snapshot redeploy to the same timestamped path is accepted
+#   #6757 an anonymous git lfs pull from a PUBLIC repository completes
 # See the manifest for THE BUGS, the primitives and the gates.
 #
 # run.sh exported BASE_URL, DB_CONTAINER, ADMIN_USER, ADMIN_PASS, RUN_ID,
@@ -104,12 +105,13 @@ if [ "$(curl -s --max-time 5 "${MOCK}/__readyz" || true)" != "ok" ]; then
 fi
 SUF="${RUN_ID##*-}"
 R_TFA="tfa-${SUF}"; R_TFB="tfb-${SUF}"; R_TFV="tfv-${SUF}"
-R_LFS="lfs-${SUF}"; R_NUG="nug-${SUF}"; R_MVN="mvn-${SUF}"
+R_LFS="lfs-${SUF}"; R_NUG="nug-${SUF}"; R_MVN="mvn-${SUF}"; R_LFSP="lfsp-${SUF}"
 SETUP_ERR=""
 [ "$(mk_repo "$R_TFA" terraform local true)" = "$R_TFA" ] || SETUP_ERR="${SETUP_ERR} ${R_TFA}"
 [ "$(mk_repo "$R_TFB" terraform local true)" = "$R_TFB" ] || SETUP_ERR="${SETUP_ERR} ${R_TFB}"
 [ "$(mk_repo "$R_TFV" terraform virtual true)" = "$R_TFV" ] || SETUP_ERR="${SETUP_ERR} ${R_TFV}"
 [ "$(mk_repo "$R_LFS" gitlfs local false)" = "$R_LFS" ] || SETUP_ERR="${SETUP_ERR} ${R_LFS}"
+[ "$(mk_repo "$R_LFSP" gitlfs local true)" = "$R_LFSP" ] || SETUP_ERR="${SETUP_ERR} ${R_LFSP}"
 [ "$(mk_repo "$R_MVN" maven local false)" = "$R_MVN" ] || SETUP_ERR="${SETUP_ERR} ${R_MVN}"
 for m in "$R_TFA" "$R_TFB"; do
   c="$(add_member "$R_TFV" "$m")"
@@ -144,7 +146,7 @@ for ctr in "$TF_CLIENT" "$TF_CADDY" "$LFS_CLIENT"; do
   [ "$(docker inspect -f '{{.State.Running}}' "$ctr" 2>/dev/null)" = "true" ] || SETUP_ERR="${SETUP_ERR} container:${ctr}"
 done
 if [ -n "$SETUP_ERR" ]; then infra_fail "setup failed:${SETUP_ERR}"; end_suite; fi
-echo "-- repos: ${R_TFA} ${R_TFB} -> virtual ${R_TFV}; ${R_LFS} (private); ${R_NUG} -> ${MOCK_INT}; ${R_MVN}"
+echo "-- repos: ${R_TFA} ${R_TFB} -> virtual ${R_TFV}; ${R_LFS} (private); ${R_LFSP} (public); ${R_NUG} -> ${MOCK_INT}; ${R_MVN}"
 pass
 
 # =============================================================================
@@ -379,6 +381,82 @@ sha256sum blob.bin | cut -d' ' -f1" 2>&1)"; rc=$?
   [ "$got" = "$LFS_OID" ] || fail_g "the pulled blob sha ${got:-none} != the published OID"
 fi
 finish_case "#4570 private git lfs pull failed"
+
+# =============================================================================
+# Git LFS on a PUBLIC repository, no credential (#6757)
+# =============================================================================
+# anon_batch <op> <oid> <size> <outfile> -> http code, no Authorization header
+anon_batch(){
+  local body
+  body="$(jq -n --arg op "$1" --arg oid "$2" --argjson sz "$3" \
+    '{operation:$op,transfers:["basic"],objects:[{oid:$oid,size:$sz}]}')"
+  curl -s --max-time 30 -o "$4" -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/vnd.git-lfs+json' -H 'Accept: application/vnd.git-lfs+json' \
+    --data-binary "$body" "$BASE/lfs/${R_LFSP}/objects/batch" || true
+}
+
+begin_test "CONTROL: a real git push uploads an LFS object to a PUBLIC repo; the anonymous upload batch and object PUT are refused 401"
+reset_case
+P_OID=""; P_SIZE=0
+if [ "$ready" != 1 ]; then
+  fail_g "no git-lfs client (see the private upload control)"
+else
+  out="$(docker exec "$LFS_CLIENT" bash -c "set -e
+rm -rf /srv/pbare /srv/pwork
+git init -q --bare /srv/pbare
+git init -q /srv/pwork && cd /srv/pwork
+printf '[lfs]\n\turl = http://backend:8080/lfs/${R_LFSP}\n' > .lfsconfig
+git lfs track '*.bin' >/dev/null
+head -c 65536 /dev/urandom > pub.bin
+git add .gitattributes .lfsconfig pub.bin
+git commit -qm pub
+git remote add origin file:///srv/pbare
+timeout 120 git push -q -u origin main 2>&1
+git lfs pointer --file pub.bin 2>/dev/null | sed -n 's#^oid sha256:##p'
+stat -c %s pub.bin" 2>&1)"; rc=$?
+  P_OID="$(echo "$out" | grep -E '^[0-9a-f]{64}$' | tail -1)"
+  P_SIZE="$(echo "$out" | tail -1 | tr -cd '0-9')"
+  note "git push rc ${rc}; oid=${P_OID} size=${P_SIZE}"
+  [ "$rc" -eq 0 ] && [ -n "$P_OID" ] || { fail_g "git push (LFS upload) to the public repo failed"; note "$(echo "$out" | tail -8)"; }
+  c="$(anon_batch upload "$(printf 'cd%.0s' $(seq 1 32))" 3 "$W/lfsp.up")"
+  note "anonymous upload batch: ${c}"
+  [ "$c" = "401" ] || fail_g "anonymous upload batch on a public repo answered ${c}: $(head -c 200 "$W/lfsp.up")"
+  [ "$(jqr '.objects // empty' < "$W/lfsp.up")" = "" ] || fail_g "the anonymous upload batch returned objects"
+  c="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' -X PUT --data-binary 'abc' \
+    "$BASE/lfs/${R_LFSP}/objects/$(printf 'cd%.0s' $(seq 1 32))" || true)"
+  note "anonymous object PUT: ${c}"
+  [ "$c" = "401" ] || fail_g "anonymous object PUT on a public repo answered ${c}"
+fi
+finish_case "public LFS upload control failed"
+
+begin_test "FIX #6757: an anonymous download batch on a PUBLIC repo answers 200 with no credential in the action, and a real 'git lfs pull' with no credentials completes"
+reset_case
+if [ -z "$P_OID" ]; then
+  fail_g "no LFS object to pull (the public upload control failed)"
+else
+  c="$(anon_batch download "$P_OID" "$P_SIZE" "$W/lfsp.dl")"
+  href="$(jqr '.objects[0].actions.download.href // empty' < "$W/lfsp.dl")"
+  hdrs="$(jqr '.objects[0].actions.download.header // {} | length' < "$W/lfsp.dl")"
+  authd="$(jqr '.objects[0].authenticated // "absent"' < "$W/lfsp.dl")"
+  note "anonymous download batch: ${c}; href ${href:-none}; action headers ${hdrs}; authenticated=${authd}"
+  [ "$c" = "200" ] || fail_g "anonymous download batch answered ${c}: $(head -c 200 "$W/lfsp.dl")"
+  case "$href" in */lfs/${R_LFSP}/objects/${P_OID}) ;; *) fail_g "download href '${href}' does not name this repository's object";; esac
+  [ "$hdrs" = "0" ] || fail_g "the anonymous download action carries ${hdrs} header(s)"
+  [ "$authd" = "absent" ] || fail_g "the anonymous download object is marked authenticated=${authd}"
+  # An empty HOME: no credential helper, no stored credential, no prompt.
+  out="$(docker exec -e HOME=/srv/anon -e GIT_TERMINAL_PROMPT=0 "$LFS_CLIENT" bash -c "set -e
+rm -rf /srv/anon /srv/ppull && mkdir -p /srv/anon
+git lfs install --skip-repo >/dev/null
+GIT_LFS_SKIP_SMUDGE=1 git clone -q file:///srv/pbare /srv/ppull
+cd /srv/ppull && rm -rf .git/lfs
+timeout 60 git lfs pull 2>&1
+sha256sum pub.bin | cut -d' ' -f1" 2>&1)"; rc=$?
+  got="$(echo "$out" | grep -E '^[0-9a-f]{64}$' | tail -1)"
+  note "anonymous git lfs pull rc ${rc}; pulled sha ${got:-none}"
+  [ "$rc" -eq 0 ] || { fail_g "anonymous git lfs pull from the public repository failed"; note "$(echo "$out" | tail -6)"; }
+  [ "$got" = "$P_OID" ] || fail_g "the pulled blob sha ${got:-none} != the published OID"
+fi
+finish_case "#6757 anonymous git lfs pull from a public repository failed"
 
 # =============================================================================
 # NuGet Remote flat-container casing
