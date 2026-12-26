@@ -3,7 +3,8 @@
 #
 # Validates NuGet V3 protocol conformance: service index, package push,
 # registration, flat container, search, content types, .nuspec extraction,
-# SemVer2 handling, multi-version listing, and case-insensitive IDs.
+# SemVer2 handling, multi-version listing, case-insensitive IDs, and the
+# registration's dependencyGroups.
 #
 # Endpoints: ${BASE_URL}/nuget/{repo_key}/
 #
@@ -31,6 +32,7 @@ build_nupkg() {
   local pkg_version="$2"
   local outfile="$3"
   local description="${4:-NuGet conformance test package}"
+  local dependencies_xml="${5:-}"
 
   local build_dir="${WORK_DIR}/nupkg-build-${pkg_id}-${pkg_version}"
   mkdir -p "${build_dir}/lib/net8.0" "${build_dir}/_rels"
@@ -45,6 +47,7 @@ build_nupkg() {
     <description>${description}</description>
     <license type="expression">MIT</license>
     <repository type="git" url="https://example.com/repo" />
+    ${dependencies_xml}
   </metadata>
 </package>
 NUSPEC
@@ -549,6 +552,45 @@ if [ "$dl_v2_status" = "200" ] && [ -s "$DL_V2" ]; then
   fi
 else
   fail "v2 download returned HTTP ${dl_v2_status}, expected 200"
+fi
+
+# ---------------------------------------------------------------------------
+# 13. Registration reports .nuspec dependencies (artifact-keeper#6647)
+# ---------------------------------------------------------------------------
+
+DEPS_ID="ConfTest.Deps"
+DEPS_ID_LOWER=$(echo "$DEPS_ID" | tr '[:upper:]' '[:lower:]')
+DEPS_XML='<dependencies><group targetFramework="net48" /><group targetFramework="net8.0"><dependency id="Newtonsoft.Json" version="13.0.1" /><dependency id="Serilog" version="[3.0,4.0)" /></group></dependencies>'
+NUPKG_DEPS="${WORK_DIR}/${DEPS_ID}.1.0.0.nupkg"
+build_nupkg "$DEPS_ID" "1.0.0" "$NUPKG_DEPS" "package with dependencies" "$DEPS_XML"
+
+begin_test "Registration catalogEntry carries the .nuspec dependencyGroups"
+deps_status=$(push_nupkg "$NUPKG_DEPS")
+if [ "$deps_status" != "200" ] && [ "$deps_status" != "201" ]; then
+  fail "push of ${DEPS_ID} returned HTTP ${deps_status}"
+else
+  await_artifact_listed "$REPO_KEY" "$DEPS_ID_LOWER" "1.0.0"
+  DEPS_REG=$(curl -sf $CURL_TIMEOUT \
+    -H "$(format_auth_header)" \
+    "${NUGET_BASE}/v3/registration/${DEPS_ID_LOWER}/index.json" 2>/dev/null) || DEPS_REG=""
+  groups=$(echo "$DEPS_REG" | jq -c '[.items[0].items[0].catalogEntry.dependencyGroups[]? | {targetFramework, deps: [.dependencies[] | "\(.id) \(.range)"]}]' 2>/dev/null) || groups=""
+  expected='[{"targetFramework":"net48","deps":[]},{"targetFramework":"net8.0","deps":["Newtonsoft.Json [13.0.1, )","Serilog [3.0.0, 4.0.0)"]}]'
+  if [ "$groups" = "$expected" ]; then
+    pass
+  else
+    fail "dependencyGroups were '${groups}', expected '${expected}'"
+  fi
+fi
+
+begin_test "Registration of a package without dependencies has no dependencyGroups"
+plain_groups=$(curl -sf $CURL_TIMEOUT \
+  -H "$(format_auth_header)" \
+  "${NUGET_BASE}/v3/registration/${PACKAGE_ID_LOWER}/index.json" 2>/dev/null \
+  | jq -c '[.items[0].items[].catalogEntry.dependencyGroups // empty] | length' 2>/dev/null) || plain_groups=""
+if [ "$plain_groups" = "0" ]; then
+  pass
+else
+  fail "expected no dependencyGroups on ${PACKAGE_ID}, got '${plain_groups}'"
 fi
 
 # ---------------------------------------------------------------------------
