@@ -45,3 +45,6 @@ services:
       OIDC_MAP_GROUPS_TO_GROUPS: "true"
       OIDC_AUTO_CREATE_USERS: "false"
       OIDC_PKCE_ENABLED: "false"
+      # A claim the environment owns (artifact-keeper#7506): the reconcile
+      # records it in a server-side marker the admin API must not return
+      OIDC_GROUPS_CLAIM: "groups"
