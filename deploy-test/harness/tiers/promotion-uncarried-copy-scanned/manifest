@@ -1,0 +1,36 @@
+# DTF tier manifest: promotion-uncarried-copy-scanned
+# (artifact-keeper#7403)
+# Profile-set: filesystem. The backend scans with its bundled Grype and
+# pre-seeded database, in process. Nothing leaves the host.
+#
+# THE BUG
+# A promotion carries the source's scan verdict to the copy when there is
+# one to carry (#5153). When there is none (the staging repository does not
+# scan, or its clean verdict is older than the 1-day carry limit) the copy
+# arrived with no scan, nothing ever scanned it, and a target with
+# `scan_on_upload` and a `block_unscanned` policy answered 403 on every
+# download, for good. The fix scans the copy in the target the way an upload
+# is scanned, and the promote response says so in `scan_state.scan_queued`.
+#
+# THE PRIMITIVES
+#   POST /api/v1/repositories (two local Maven), PUT /api/v1/repositories/
+#        {key}/security, POST /api/v1/security/policies, as admin
+#   PUT  /maven/{repo}/{path} (a real jar built at run time)
+#   POST /api/v1/promotion/repositories/{key}/artifacts/{id}/promote
+#   POST /api/v1/promotion/repositories/{key}/promote (bulk)
+#   GET  /maven/{release}/{path} anonymously
+#   GET  /api/v1/security/artifacts/{id}/scans (failure detail only)
+#
+# Oracle (discriminating, RELEASE_GATE=1):
+#   (CONTROL) a jar deployed straight to the release repository is scanned
+#             and served (the scanner runs in this stack)
+#   (FIX)     a single promotion of a never scanned jar answers
+#             `verdict_carried: false, scan_queued: true`
+#   (FIX)     that copy, and the copy a bulk promotion makes, are scanned
+#             and download 200 within 150 s
+#
+# RATE_LIMIT_ENABLED=false: one login and ~20 back-to-back calls plus polls.
+COVERS="7403"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
