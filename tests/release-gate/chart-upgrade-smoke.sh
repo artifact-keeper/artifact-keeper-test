@@ -432,8 +432,11 @@ curl -sf --max-time 15 \
     exit 1
   }
 
-# Push the artifact via the generic format endpoint
-PUSH_PATH="/generic/${REPO_KEY}/${ARTIFACT_NAME}"
+# Push and pull through the management API: the previous release and the
+# candidate both serve these two routes, and neither has a generic format
+# mount that accepts an upload.
+PUSH_PATH="/api/v1/repositories/${REPO_KEY}/artifacts/${ARTIFACT_NAME}"
+PULL_PATH="/api/v1/repositories/${REPO_KEY}/download/${ARTIFACT_NAME}"
 push_status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
   -X PUT \
   -u "${ADMIN_USER}:${ADMIN_PASS}" \
@@ -451,7 +454,7 @@ echo "  pushed ${PUSH_PATH} (HTTP ${push_status})"
 # upgrade failure indicates the upgrade, not the initial push).
 pulled_body=$(curl -sf --max-time 15 \
   -u "${ADMIN_USER}:${ADMIN_PASS}" \
-  "${BASE_URL}${PUSH_PATH}" 2>/dev/null || echo "")
+  "${BASE_URL}${PULL_PATH}" 2>/dev/null || echo "")
 if [ "$pulled_body" != "$ARTIFACT_BODY" ]; then
   echo "ERROR: pre-upgrade pull did not match push body" >&2
   echo "  expected: ${ARTIFACT_BODY}"
@@ -560,7 +563,7 @@ fi
 
 pulled_body=$(curl -sf --max-time 15 \
   -u "${ADMIN_USER}:${ADMIN_PASS}" \
-  "${BASE_URL}${PUSH_PATH}" 2>/dev/null || echo "")
+  "${BASE_URL}${PULL_PATH}" 2>/dev/null || echo "")
 if [ "$pulled_body" != "$ARTIFACT_BODY" ]; then
   echo "ERROR: post-upgrade pull did not match pre-upgrade push body" >&2
   echo "  expected: ${ARTIFACT_BODY}"
