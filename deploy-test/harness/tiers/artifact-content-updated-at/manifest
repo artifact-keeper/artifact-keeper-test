@@ -1,0 +1,31 @@
+# DTF tier manifest: artifact-content-updated-at
+# (artifact-keeper-web#1042, backend artifact-keeper#7540)
+# Profile-set: filesystem only.
+#
+# THE BUG
+# A delete only soft-deletes an artifact row, and the next upload to the same
+# path revives it through `ON CONFLICT (repository_id, path) DO UPDATE`. A
+# version-less file replaced with other bytes that way kept its id,
+# `created_at` and download count, and nothing in the API said its content
+# had changed. The fix adds `content_updated_at`, set only when a write
+# stores a different SHA-256 on an existing row.
+#
+# THE PRIMITIVES
+#   POST   /api/v1/repositories (local generic), as admin
+#   PUT    /api/v1/repositories/{repo}/artifacts/{path}
+#   DELETE /api/v1/repositories/{repo}/artifacts/{path}
+#   GET    /api/v1/repositories/{repo}/artifacts/{path}, /artifacts, /api/v1/artifacts/{id}
+#
+# Oracle (discriminating, RELEASE_GATE=1):
+#   (CONTROL) the re-upload after the delete revives the same id and keeps
+#             `created_at`
+#   (FIX)     a first upload reports `content_updated_at: null`
+#   (FIX)     other bytes after a delete set it, after `created_at`, the same
+#             on the path metadata, the by-id read and the listing
+#   (FIX)     the same bytes after a delete leave it null
+#
+# RATE_LIMIT_ENABLED=false: one login and ~20 back-to-back calls.
+COVERS="7540"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
