@@ -1,0 +1,36 @@
+# DTF tier manifest: maven-version-policy  (artifact-keeper#5872, PR #6190, 1.14.0)
+# Profile-set: filesystem / single + the real Maven client (client.maven,
+# maven:3.9-eclipse-temurin-17 on the slot network, http://backend:8080).
+#
+# THE FEATURE (#5872): a hosted Maven or Gradle repository carries a
+# `version_policy`: `mixed` (the default, the behaviour before the policy),
+# `release` or `snapshot`. Under `release` a write into a `-SNAPSHOT` version
+# directory is refused with 400 `VERSION_POLICY_REFUSED` "Repository '<key>'
+# accepts release versions only", under `snapshot` a release version the same
+# way. On the Maven deploy route the reason is also the HTTP status line, which
+# is what `mvn deploy` prints. Group and artifact level `maven-metadata.xml`
+# belong to no single version and pass under every policy. The policy holds on
+# new writes only: a `mixed` repository switched to `release` keeps the
+# SNAPSHOTs it already holds.
+#
+# Oracle (oracle.sh, RELEASE_GATE=1):
+#   (FIX)     a SNAPSHOT `mvn deploy:deploy-file` to a release repository fails
+#             and mvn prints the reason, nothing of the SNAPSHOT is stored; a
+#             release `mvn deploy` to a snapshot repository the same way round;
+#             the REST upload route refuses with the same code; the policy
+#             round-trips on create, GET and PATCH; a policy on an npm
+#             repository is 400.
+#   (CONTROL) a release `mvn deploy` to the release repository and a SNAPSHOT
+#             `mvn deploy` to the snapshot repository succeed and resolve with
+#             `mvn dependency:get`; group and artifact level maven-metadata.xml
+#             PUTs pass on both; a repository created without a policy reads
+#             `mixed` and takes both kinds; switching it to `release` keeps its
+#             SNAPSHOT readable and refuses the next one.
+# RED on main (no policy: the field is ignored, every deploy passes).
+# GREEN on the #6190 head. Unrun: written without a local image build.
+#
+# RATE_LIMIT_ENABLED=false: several mvn deploys, each a burst of PUTs.
+PROFILES="storage.filesystem client.maven"
+ORACLE="oracle.sh"
+COVERS="5872"
+RATE_LIMIT_ENABLED="false"
