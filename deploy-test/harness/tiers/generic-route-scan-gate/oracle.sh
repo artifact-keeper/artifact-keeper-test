@@ -51,14 +51,14 @@ get(){ # <url-path> <outfile> -> http code
   curl -s --max-time 30 -o "$2" -w '%{http_code}' -H "Authorization: Bearer $TOK" "$BASE$1" || echo 000
 }
 # expect_route_required <url-path> <file> <handler> <upstream-path>
-expect_route_required(){
-  local code before after
+expect_route_required(){ # [<error>], default scan_on_proxy_route_required
+  local code before after want="${5:-scan_on_proxy_route_required}"
   before="$(mock_count "$4")"
   code="$(get "$1" "$W/rr.json")"
   after="$(mock_count "$4")"
   note "GET $1: HTTP ${code} error=$(jqr '.error // empty' < "$W/rr.json") handler=$(jqr '.handler // empty' < "$W/rr.json") file=$(jqr '.file // empty' < "$W/rr.json"); upstream GETs ${before} -> ${after}"
   [ "$code" = "403" ] || fail_g "$1 answered ${code}, expected 403"
-  [ "$(jqr '.error // empty' < "$W/rr.json")" = "scan_on_proxy_route_required" ] || fail_g "$1: error is not scan_on_proxy_route_required"
+  [ "$(jqr '.error // empty' < "$W/rr.json")" = "$want" ] || fail_g "$1: error is not $want"
   [ "$(jqr '.handler // empty' < "$W/rr.json")" = "$3" ] || fail_g "$1: handler is not '$3'"
   [ "$(jqr '.file // empty' < "$W/rr.json")" = "$2" ] || fail_g "$1: file is not '$2'"
   [ "$before" = "$after" ] || fail_g "$1 reached the upstream ($before -> $after) before refusing"
@@ -154,10 +154,12 @@ finish_case "the refusal must name the format route that gates the file"
 
 begin_test "#4442: a Virtual with a scanning Remote member refuses a member-proxied file on its download and artifacts routes, without an upstream GET"
 reset_case
+# A bare file name matches no single package, so a Virtual with a hosted and a
+# Remote member refuses it before it looks at the scan setting.
 F="d${N}-1.0-py3-none-any.whl"
-expect_route_required "/api/v1/repositories/${R_V}/download/${F}" "$F" pypi "$F"
+expect_route_required "/api/v1/repositories/${R_V}/download/${F}" "$F" pypi "$F" format_route_required
 F="e${N}-1.0-py3-none-any.whl"
-expect_route_required "/api/v1/repositories/${R_V}/artifacts/${F}" "$F" pypi "$F"
+expect_route_required "/api/v1/repositories/${R_V}/artifacts/${F}" "$F" pypi "$F" format_route_required
 finish_case "the stricter-of-two rule must close the Virtual's generic routes too"
 
 begin_test "CONTROL: the Virtual still serves a path its hosted member owns, on both routes, byte-identical"
