@@ -280,7 +280,12 @@ ADMIN_ID="$(psqlq "SELECT id FROM users WHERE username = 'admin'")"
 head -c 200000 /dev/urandom > "$W/py.tar.gz"; PY_SHA="$(sha_of "$W/py.tar.gz")"
 # One body per scan probe, so each probe's scan record is its own.
 for b in scana scanb scand vsa vsb; do
-  head -c 150000 /dev/urandom > "$W/$b.tar.gz"; sidecar "$W/meta-$b.json" "$W/$b.tar.gz" 0
+  # A readable sdist: a body the scan cannot unpack is inconclusive and
+  # leaves no verdict to count.
+  mkdir -p "$W/src/dtfrow$b-1.0"
+  printf 'Metadata-Version: 2.1\nName: dtfrow%s\nVersion: 1.0\n' "$b" > "$W/src/dtfrow$b-1.0/PKG-INFO"
+  head -c 150000 /dev/urandom > "$W/src/dtfrow$b-1.0/data.bin"
+  tar -C "$W/src" -czf "$W/$b.tar.gz" "dtfrow$b-1.0"; sidecar "$W/meta-$b.json" "$W/$b.tar.gz" 0
 done
 sidecar "$W/meta-free.json" "$W/py.tar.gz" 0
 sidecar "$W/meta-held.json" "$W/py.tar.gz" 60
