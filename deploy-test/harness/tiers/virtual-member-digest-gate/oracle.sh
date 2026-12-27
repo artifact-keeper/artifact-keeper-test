@@ -170,7 +170,7 @@ if [ "$i2" = 0 ] && grep -q good-7320 "$W/npm-ci.good.log"; then pass
 else fail "npm ci rc=${i2}" "$(tail -6 "$W/npm-ci.good.log")"; fi
 
 mvn_try good; m2=$?
-begin_test "FIX #7320: mvn -C dependency:get through the Virtual gets the repaired jar"
+begin_test "CONTROL: mvn -C dependency:get through the Virtual gets the repaired jar (main checks the member .sha1 since #7525)"
 if [ "$m2" = 0 ] && grep -q "^${jar_sha1} " "$W/mvn.good.log"; then pass
 else fail "mvn rc=${m2}" "$(tail -6 "$W/mvn.good.log")"; fi
 

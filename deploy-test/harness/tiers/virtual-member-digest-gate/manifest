@@ -14,10 +14,9 @@
 #   way round: a direct Remote kept a corrupt blob, the Virtual did not.
 #
 # THE GATES (FIX: RED on upstream main, GREEN with the #7320 PR)
-#   npm / Maven / Cargo  a real npm install, npm ci from a lockfile (the
-#                        tarball alone, no packument read), mvn -C
-#                        dependency:get and cargo fetch through a Virtual over
-#                        one Remote: the corrupt
+#   npm / Cargo          a real npm install, npm ci from a lockfile (the
+#                        tarball alone, no packument read) and cargo fetch
+#                        through a Virtual over one Remote: the corrupt
 #                        file is refused by the client, the upstream is
 #                        repaired, and the next attempt installs the good file
 #                        with no invalidation
@@ -26,7 +25,8 @@
 #                        Remote answers the digest's bytes
 #   CONTROL              the mock's good files match the digests its own
 #                        metadata publishes, and each client refuses the
-#                        corrupt one
+#                        corrupt one. mvn -C dependency:get gets the repaired
+#                        jar too, main checks a member's .sha1 since #7525
 #
 # Red: upstream main before the #7320 PR. Advisory in dtf-advisory's
 # virtual-member-digest-7320-pending until it merges, then required in dtf-gate.
