@@ -131,7 +131,7 @@ for repo in "$GATED" "$GATEDV"; do
   expect_version "FIX #5063: ${kind} latest resolves to the newest allowed version" "$repo" dtf-tags latest 1.0.0
   expect_version "FIX #5063: ${kind} custom tag old resolves" "$repo" dtf-tags old 1.0.0
   expect_404 "CONTROL: ${kind} tag naming a gated version is 404" "$repo" dtf-tags fresh
-  expect_version "CONTROL: ${kind} exact gated version is served on this route" "$repo" dtf-tags 2.0.0 2.0.0
+  expect_404 "CONTROL: ${kind} exact gated version is 404, as in the package document" "$repo" dtf-tags 2.0.0
 done
 
 end_suite
