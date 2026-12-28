@@ -1,0 +1,38 @@
+# DTF tier manifest: oci-promote-target-tag
+#   artifact-keeper#7507: a Docker/OCI image promoted with `target_tag` lands
+#   in the release repository under that tag, pullable by a real client.
+#   Profile-set: filesystem / single
+#
+# THE GAP (main)
+# * `POST /api/v1/promotion/repositories/{key}/artifacts/{id}/promote` copies
+#   an image under the source's tag only. A tested `0.11.2.dev3` in a dev
+#   repository can not become `0.11.2` in the release repository without a
+#   rebuild or a re-push. Main ignores `target_tag`: the image lands as
+#   `0.11.2.dev3` and `0.11.2` is MANIFEST_UNKNOWN
+#
+# THE CASES
+# * FIX: the promotion with `target_tag: 0.11.2` answers 200, a real client
+#   (skopeo, the pinned image the nexus tiers use) copies `<target>/app:0.11.2`
+#   with its config and both layers and gets the source's manifest digest,
+#   and the target has no `0.11.2.dev3`
+# * FIX: the target's promotion history names both tags
+# * FIX: the same promotion again is a 200 no-op, another image under the
+#   taken tag answers 409 and `0.11.2` still serves the first image
+# * FIX: a tag outside the OCI grammar, and `target_tag` on a generic file,
+#   answer 400 and nothing reaches the target
+# * CONTROL: a promotion without `target_tag` keeps the source's tag and a
+#   real client pulls it
+# * FIX: on a staging repository that requires approval, a direct promotion
+#   answers 409, the approval request carries `target_tag: 2.0.0`, and a
+#   second admin approving it lands the image as `<target>/app:2.0.0` for
+#   skopeo, with no `2.0.0.rc1` in the target
+#
+# PRIMITIVES: raw /v2 wire pushes, the promotion and approval REST APIs, a
+# skopeo container on this slot's network
+#
+# Red: ghcr.io/artifact-keeper/artifact-keeper-backend:main. Green: the
+# backend PR for #7507
+COVERS="7507"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
