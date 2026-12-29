@@ -8,6 +8,8 @@
 #   document advertising shasums_url / shasums_signature_url / gpg_public_keys,
 #   fail-closed without a key, and single-use path-bound tickets on the three
 #   package-document URLs of a private repository.
+#   #7339 `tofu init` installs a module from a private repository with only a
+#   CLI `credentials` block.
 # See the manifest for the primitives and the gates.
 #
 # run.sh exported BASE_URL, DB_CONTAINER, ADMIN_PASS, RUN_ID, DTF_SLOT, DTF_DIR,
@@ -399,6 +401,79 @@ EOF" >/dev/null 2>&1 || true
   echo "$lock" | grep -q "zh:${SHA_DAR}" || fail_g "lock file lacks zh:${SHA_DAR} (darwin_arm64)"
 fi
 finish_case "a real Terraform client cannot use the hosted repo as an origin registry (#4356)"
+
+# =============================================================================
+# FIX (artifact-keeper#7339): a module from a PRIVATE repository installs with
+# only a CLI `credentials` block. OpenTofu sends that token to /download but not
+# to the X-Terraform-Get archive location, so the location itself has to carry
+# the access (and survive the HEAD go-getter sends before the GET). No netrc:
+# HOME is an empty directory, so nothing else can authenticate the archive.
+# =============================================================================
+TOFU_CLIENT="ak-dtf${DTF_SLOT}-client-opentofu"
+TOFU_DIR="/root/tfm"
+MOD_MARKER="DTF-TFO-MODULE-${DTF_SLOT}-${SUF}"
+
+# tofu_init <case> [api token] -> runs `tofu init` on the private module in a
+# fresh directory with its own HOME and CLI config. With a token the config is
+# one `credentials` block; without, it is empty. Returns tofu's exit code.
+tofu_init(){
+  local d="${TOFU_DIR}/$1" cfg=""
+  if [ -n "${2:-}" ]; then
+    cfg="$(printf 'credentials "%s" {\n  token = "%s"\n}' "$TF_HOST" "$2")"
+  fi
+  docker exec "$TOFU_CLIENT" sh -c "rm -rf '$d' && mkdir -p '$d/home' '$d/root'" || return 125
+  printf '%s\n' "$cfg" | docker exec -i "$TOFU_CLIENT" sh -c "cat > '$d/cli.tofurc'" || return 125
+  printf 'module "net" {\n  source  = "%s/%s/net7339/aws"\n  version = "1.0.0"\n}\n' "$TF_HOST" "$NS" \
+    | docker exec -i "$TOFU_CLIENT" sh -c "cat > '$d/root/main.tf'" || return 125
+  docker exec -w "$d/root" -e HOME="$d/home" -e TF_CLI_CONFIG_FILE="$d/cli.tofurc" \
+    -e SSL_CERT_FILE="${TOFU_DIR}/ca.crt" "$TOFU_CLIENT" \
+    timeout 180 tofu init -no-color -input=false 2>&1
+}
+
+begin_test "setup: private module repo as TERRAFORM_DEFAULT_REPO, publish a module, mint a read token, trust the CA in the tofu client"
+reset_case
+API_TOKEN=""
+if recreate_backend "$R_PRIV"; then
+  TOK="$(admin_login)"
+  mkdir -p "$W/mod7339"
+  printf 'output "marker" {\n  value = "%s"\n}\n' "$MOD_MARKER" > "$W/mod7339/main.tf"
+  tar -czf "$W/mod7339.tgz" -C "$W/mod7339" main.tf
+  c="$(aget "$W/m7339.put" "/terraform/${R_PRIV}/v1/modules/${NS}/net7339/aws/1.0.0" -X PUT --data-binary "@$W/mod7339.tgz")"
+  [ "$c" = "201" ] || fail_g "private module upload HTTP ${c}: $(head -c 200 "$W/m7339.put")"
+  API_TOKEN="$(curl -s --max-time 30 -X POST "$BASE/api/v1/auth/tokens" -H "Authorization: Bearer $TOK" \
+    -H 'Content-Type: application/json' \
+    -d "{\"name\":\"tfo-mod-${DTF_SLOT}-${SUF}\",\"scopes\":[\"read:artifacts\"]}" | jqr '.token // empty')"
+  [ -n "$API_TOKEN" ] || fail_g "could not mint a read API token"
+else
+  fail_g "could not recreate the backend with TERRAFORM_DEFAULT_REPO=${R_PRIV}"
+fi
+if ! docker cp "${TF_CADDY}:/data/caddy/pki/authorities/local/root.crt" "$W/caddy-root.crt" >/dev/null 2>&1 \
+   || ! docker exec "$TOFU_CLIENT" mkdir -p "$TOFU_DIR" >/dev/null 2>&1 \
+   || ! docker cp "$W/caddy-root.crt" "${TOFU_CLIENT}:${TOFU_DIR}/ca.crt" >/dev/null 2>&1; then
+  infra_fail "could not install caddy's internal CA into ${TOFU_CLIENT}"; end_suite
+fi
+finish_case "setup for the private module install failed"
+
+begin_test "FIX #7339: tofu init installs a module from a private repo with only a credentials block (no netrc)"
+reset_case
+rc=0
+out="$(tofu_init authed "$API_TOKEN")" || rc=$?
+note "tofu rc ${rc}:"; note "$(echo "$out" | head -20)"
+[ "$rc" -eq 0 ] || fail_g "tofu init failed with a credentials block"
+got="$(docker exec "$TOFU_CLIENT" cat "${TOFU_DIR}/authed/root/.terraform/modules/net/main.tf" 2>/dev/null || true)"
+[ "$got" = "$(cat "$W/mod7339/main.tf")" ] || fail_g "the installed module does not hold the uploaded main.tf (got: ${got:-<nothing>})"
+finish_case "a private module cannot be installed with only a credentials block (#7339)"
+
+begin_test "CONTROL: the same module without credentials is refused as unauthorized"
+reset_case
+rc=0
+out="$(tofu_init anon)" || rc=$?
+note "tofu rc ${rc}:"; note "$(echo "$out" | head -20)"
+[ "$rc" -ne 0 ] || fail_g "tofu init succeeded with no credentials: the repository is not private"
+echo "$out" | grep -Eqi '401|unauthorized' || fail_g "tofu init failed without credentials, but not with an authorization error"
+docker exec "$TOFU_CLIENT" test ! -e "${TOFU_DIR}/anon/root/.terraform/modules/net/main.tf" \
+  || fail_g "the module was downloaded without credentials"
+finish_case "a private module is installable without credentials"
 
 # =============================================================================
 # CONTROL (both images): an unusable default repo answers the same generic 404.

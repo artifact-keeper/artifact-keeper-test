@@ -1,0 +1,20 @@
+# =============================================================================
+# profiles/client.opentofu.yml - the real OpenTofu CLI
+# =============================================================================
+# An idle container the oracle drives with `docker exec`. It has no TLS front of
+# its own: pair it with a profile that provides one on the dtf network (for
+# example client.terraform, whose caddy answers as tf.dtf.local).
+#
+# Required vars (exported by run.sh): DTF_SLOT (container-name namespacing).
+# =============================================================================
+services:
+  client-opentofu:
+    image: ghcr.io/opentofu/opentofu:1.13.2
+    container_name: ak-dtf${DTF_SLOT}-client-opentofu
+    # The stock entrypoint is the tofu binary; override so the container idles.
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["sleep infinity"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [dtf]
