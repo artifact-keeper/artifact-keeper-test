@@ -577,4 +577,44 @@ else
   if [ -z "$ag_errs" ]; then pass; else fail "$ag_errs"; fi
 fi
 
+# -----------------------------------------------------------------------
+# ansible-core builds the publish request with Python's email.mime, which sends
+# the file part as base64 text wrapped at 76 columns, with a
+# Content-Transfer-Encoding header. curl -F never does, so this body is written
+# out by hand, in the form the client sends it.
+# -----------------------------------------------------------------------
+begin_test "FIX #7562: publish a collection the way ansible-galaxy sends it (base64 part)"
+# -----------------------------------------------------------------------
+B64_NS="b64ns"
+B64_NAME="b64coll"
+B64_TB="${WORK_DIR}/${B64_NS}-${B64_NAME}-1.0.0.tar.gz"
+build_galaxy_collection "$B64_NS" "$B64_NAME" 1.0.0 "$B64_TB"
+B64_SHA=$(sha256sum "$B64_TB" | cut -d' ' -f1)
+B64_BOUNDARY="===============7562${RUN_ID}=="
+{
+  printf -- '--%s\r\n' "$B64_BOUNDARY"
+  printf 'Content-Transfer-Encoding: base64\r\n'
+  printf 'Content-Type: application/octet-stream\r\n'
+  printf 'Content-Disposition: form-data; name="file"; filename="%s"\r\n\r\n' "$(basename "$B64_TB")"
+  base64 < "$B64_TB" | tr -d '\r\n' | fold -w 76 | awk '{ printf "%s\r\n", $0 }'
+  printf -- '--%s\r\n' "$B64_BOUNDARY"
+  printf 'Content-Type: text/plain\r\n'
+  printf 'Content-Disposition: form-data; name="sha256"\r\n\r\n'
+  printf '%s\r\n--%s--\r\n' "$B64_SHA" "$B64_BOUNDARY"
+} > "${WORK_DIR}/b64-body"
+
+b64_status=$(curl -s -o "${WORK_DIR}/b64-resp.json" -w '%{http_code}' -X POST \
+  -H "$(format_auth_header)" \
+  -H "Content-Type: multipart/form-data; boundary=\"${B64_BOUNDARY}\"" \
+  --data-binary "@${WORK_DIR}/b64-body" \
+  "${BASE_URL}/ansible/${REPO_KEY}/api/v3/artifacts/collections/") || b64_status="000"
+if [[ "$b64_status" != 2?? ]]; then
+  fail "publish returned HTTP ${b64_status}: $(head -c 300 "${WORK_DIR}/b64-resp.json" 2>/dev/null)"
+else
+  # The stored file must be the tarball, not its base64 text.
+  d=$(check_galaxy_download "/ansible/${REPO_KEY}" "$B64_NS" "$B64_NAME" 1.0.0 \
+    "$B64_SHA" "$(format_auth_header)")
+  if [ "$d" = "OK" ]; then pass; else fail "$d"; fi
+fi
+
 end_suite
