@@ -48,14 +48,17 @@ mkrepo(){ # <key> <format> <type> [upstream] -> HTTP code
     '{key:$k,name:$k,format:$f,repo_type:$t,is_public:true} + (if $u == "" then {} else {upstream_url:$u} end)')"
 }
 # npm_tarball <name> <lockfile> -> path of the .tgz (package/ with a
-# package-lock.json; Grype's directory scan catalogs the lockfile's packages
+# npm-shrinkwrap.json; Grype's directory scan catalogs the lockfile's packages
 # with their `license` field)
 npm_tarball(){
   local d="$W/pkg-$1"
   rm -rf "$d"; mkdir -p "$d/package"
   jq -nc --arg n "$1" '{name:$n,version:"1.0.0",main:"index.js",license:"MIT"}' > "$d/package/package.json"
   echo 'module.exports = 1;' > "$d/package/index.js"
-  cp "$2" "$d/package/package-lock.json"
+  # npm honors a dependency's npm-shrinkwrap.json. It ignores a shipped
+  # package-lock.json, and since 1.13.6 so does the pinned npm scan
+  # (artifact-keeper#7414).
+  cp "$2" "$d/package/npm-shrinkwrap.json"
   tar czf "$W/$1-1.0.0.tgz" -C "$d" package
   echo "$W/$1-1.0.0.tgz"
 }
