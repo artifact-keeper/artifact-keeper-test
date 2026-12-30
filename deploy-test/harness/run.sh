@@ -671,6 +671,7 @@ case "$CMD" in
              oci-presign-remote-repair shutdown-waiting-connections; do
              oci-presign-remote-repair npm-gated-packument-cache; do
              oci-presign-remote-repair promotion-uncarried-copy-scanned; do
+             oci-presign-remote-repair signing-config-unbind; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;
