@@ -1,0 +1,43 @@
+# DTF tier manifest: oci-pull-attribution
+# (artifact-keeper#7460)
+# Profile-set: filesystem + upstreams.mock-oci-classify (a raw-body OCI
+# upstream on 172.16.<slot>.83, only its `runnable` image is used).
+#
+# THE BUG
+# `/v2` checks the credential inside the handler instead of in the auth
+# middleware, so the download context the handler takes from the request
+# never carries a user. Every `docker pull` was recorded with `user_id`
+# NULL, on hosted and Remote repositories alike, and the admin downloads
+# listing (`GET /api/v1/admin/downloads`, Downloads in the web UI) showed
+# every pull as anonymous even when the client sent valid credentials. The
+# fix attributes the manifest pull to the principal the handler
+# authenticated.
+#
+# THE PRIMITIVES
+#   POST /api/v1/repositories (public local docker, public Remote docker over
+#        the mock), POST /api/v1/users, POST /api/v1/service-accounts and
+#        /{id}/tokens (`read:artifacts`), as admin
+#   POST /v2/{repo}/{image}/blobs/uploads/?digest=, PUT /v2/.../manifests/t1
+#   GET  /v2/token (Basic) for a pull token
+#   GET  /v2/{repo}/{image}/manifests/{ref}, each pull with its own User-Agent
+#   GET  /api/v1/admin/downloads?repository_id=, as admin
+#
+# Oracle (discriminating, RELEASE_GATE=1). Every pull is found in the listing
+# by its User-Agent:
+#   (CONTROL) an anonymous pull (the `anonymous` pull token) of the hosted and
+#             of the Remote image is 200 and recorded with no user
+#   (CONTROL) a pull with a wrong password is 401 and records nothing
+#   (FIX)     a hosted pull with Basic user:password, and with a `/v2/token`
+#             Bearer exchanged from it, is recorded against that user
+#   (FIX)     a Remote pull with Basic service-account:API token (cold) and
+#             with the API token as a Bearer (cache hit) is recorded against
+#             the service account
+#   RED on ghcr main 8e63cc90: every FIX pull is 200 and recorded with
+#   `user_id` null. GREEN 7/7 with artifact-keeper fix/7460 333ef7bf
+#
+# RATE_LIMIT_ENABLED=false: one login and ~20 back-to-back calls.
+COVERS="7460"
+PROFILES="storage.filesystem upstreams.mock-oci-classify"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
