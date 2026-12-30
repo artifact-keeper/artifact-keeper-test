@@ -121,22 +121,14 @@ fi
 begin_test "Verify re-uploaded content matches"
 if curl -sf $CURL_TIMEOUT -H "$(auth_header)" \
     -o "${WORK_DIR}/downloaded.txt" \
-    "${BASE_URL}/generic/${REPO_KEY}/${ARTIFACT_PATH}" 2>/dev/null; then
-  downloaded=$(cat "${WORK_DIR}/downloaded.txt")
-  expected="second-content-${RUN_ID}"
-  if assert_eq "$downloaded" "$expected" "downloaded content does not match second upload"; then
-    pass
-  fi
-elif curl -sf $CURL_TIMEOUT -H "$(auth_header)" \
-    -o "${WORK_DIR}/downloaded.txt" \
-    "${BASE_URL}/api/v1/repositories/${REPO_KEY}/artifacts/${ARTIFACT_PATH}/download" 2>/dev/null; then
+    "${BASE_URL}/general/${REPO_KEY}/${ARTIFACT_PATH}" 2>/dev/null; then
   downloaded=$(cat "${WORK_DIR}/downloaded.txt")
   expected="second-content-${RUN_ID}"
   if assert_eq "$downloaded" "$expected" "downloaded content does not match second upload"; then
     pass
   fi
 else
-  skip "could not download artifact to verify content"
+  fail "could not download the re-uploaded artifact from /general/${REPO_KEY}/${ARTIFACT_PATH}"
 fi
 
 # -------------------------------------------------------------------------

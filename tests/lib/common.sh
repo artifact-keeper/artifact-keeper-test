@@ -1823,13 +1823,10 @@ skip_not_applicable() {
 ##     PASSES in the same gate run). A 401 there is not a not-provisioned
 ##     capability, so it stays a hard failure pending backend triage.
 _CAPABILITY_EXEMPTIONS=(
-  # security: per-repo scan-config (auto-scan-on-upload) endpoint not shipped
-  "scan_config_autoscan|scan-config endpoint not mounted (HTTP 404); auto-scan-on-upload feature not shipped|211"
   # security: scan-schedules (scheduled-scan) endpoint not shipped
   "scan_schedules|scan-schedules endpoint not mounted (HTTP 404); scheduled-scan feature not shipped|211"
   # security: Dependency-Track not deployed in gate namespace (see #200)
   "dependency_track|DEPENDENCY_TRACK_API_KEY and/or DEPENDENCY_TRACK_URL not set|200"
-  "dependency_track|/api/v1/integrations/dependency-track not mounted (HTTP 404); backend pre-dates DTrack wiring|200"
   # security: OpenSCAP sidecar not provisioned in gate deploy
   "openscap|openscap service not configured|211"
   # platform: object-storage emulators for gcs and azure are not provisioned in

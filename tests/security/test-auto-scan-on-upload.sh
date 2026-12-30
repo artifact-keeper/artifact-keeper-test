@@ -2,7 +2,7 @@
 # test-auto-scan-on-upload.sh -- Auto-scan-on-upload trigger E2E
 #
 # Covers Epic 2 sub-task 2.12 (artifact-keeper-test#67): with a repository
-# configured for auto_scan=true, uploading an artifact MUST produce a scan
+# configured with scan_enabled and scan_on_upload, uploading an artifact MUST produce a scan
 # record without an explicit POST /security/scan call.
 #
 # Load-bearing observable
@@ -19,11 +19,8 @@
 # filter excludes everything) would otherwise look healthy because the
 # upload itself returns 201.
 #
-# Skip semantics
-# --------------
-# If POST /api/v1/repositories/{key}/scan-config returns 404, the
-# auto-scan-on-upload feature is not mounted on this backend; SKIP cleanly.
-# 5xx from that endpoint is a real failure (subsystem broken).
+# The setting is PUT /api/v1/repositories/{key}/security. Any answer other
+# than a 200 that echoes both flags as true is a failure.
 #
 # Requires: curl, jq, tar
 set -euo pipefail
@@ -63,28 +60,18 @@ else
   fail "could not create repo ${REPO_KEY}"
 fi
 
-begin_test "Enable auto_scan on repository scan-config"
-cfg_payload='{"auto_scan":true}'
+begin_test "Enable scan_on_upload in the repository security config"
 cfg_status=$(curl -s -o "${WORK_DIR}/cfg.json" -w '%{http_code}' $CURL_TIMEOUT \
-  -X POST -H "$(auth_header)" -H "Content-Type: application/json" \
-  -d "$cfg_payload" \
-  "${BASE_URL}/api/v1/repositories/${REPO_KEY}/scan-config") || cfg_status="000"
-case "$cfg_status" in
-  200|201|204) pass ;;
-  404)
-    # Fall back to PUT in case the backend exposes the config as a PUT-only resource.
-    cfg_status=$(curl -s -o "${WORK_DIR}/cfg.json" -w '%{http_code}' $CURL_TIMEOUT \
-      -X PUT -H "$(auth_header)" -H "Content-Type: application/json" \
-      -d "$cfg_payload" \
-      "${BASE_URL}/api/v1/repositories/${REPO_KEY}/scan-config") || cfg_status="000"
-    case "$cfg_status" in
-      200|201|204) pass ;;
-      404)         skip_suite "scan-config endpoint not mounted (HTTP 404); auto-scan-on-upload feature not shipped on this backend" ;;
-      *)           fail "PUT scan-config returned HTTP ${cfg_status} (body: $(head -c 200 "${WORK_DIR}/cfg.json"))" ;;
-    esac
-    ;;
-  *) fail "POST scan-config returned HTTP ${cfg_status} (body: $(head -c 200 "${WORK_DIR}/cfg.json"))" ;;
-esac
+  -X PUT -H "$(auth_header)" -H "Content-Type: application/json" \
+  -d '{"scan_enabled":true,"scan_on_upload":true}' \
+  "${BASE_URL}/api/v1/repositories/${REPO_KEY}/security") || cfg_status="000"
+if [ "$cfg_status" = "200" ] \
+    && jq -e '.scan_enabled == true and .scan_on_upload == true' "${WORK_DIR}/cfg.json" >/dev/null 2>&1; then
+  pass
+else
+  fail "PUT repository security config returned HTTP ${cfg_status}; expected 200 with scan_enabled and scan_on_upload true" \
+    "body: $(head -c 300 "${WORK_DIR}/cfg.json" 2>/dev/null)"
+fi
 
 # Capture the cutoff BEFORE upload. Any scan whose created_at is strictly
 # AFTER this epoch is the one auto-scan produced for our upload. The 2s

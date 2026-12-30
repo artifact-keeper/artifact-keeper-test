@@ -26,10 +26,10 @@
 # versions are uploaded -- a single stable URL with mutating bytes, which
 # is exactly what a TTL test needs.
 #
-# Why PyPI (not generic): generic format has no native proxy endpoint
-# wired to proxy_service in the current backend (no /generic/:key/...
-# route in api/handlers/), so a generic remote repo wouldn't actually
-# exercise get_cache_ttl_for_repo. PyPI's /pypi/:key/simple/ does.
+# Why PyPI (not generic): the generic format's download mount
+# (/general/:key/*path) serves files only. It has no generated index whose
+# bytes change at a stable URL, which is what this test needs. PyPI's
+# /pypi/:key/simple/ does.
 #
 # Caveats / TODOs (do not silently elide):
 #

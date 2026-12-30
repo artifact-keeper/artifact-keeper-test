@@ -92,34 +92,15 @@ wait_until "local internal-pkg row readable in ${LOCAL_KEY}" 30 _local_row_reada
   || echo "  local upload answered 2xx but its artifacts row is not readable; the virtual fetch below is judged anyway"
 
 begin_test "Fetch internal-pkg through virtual repo returns local version"
-dl_resp=""
-if dl_resp=$(api_get "/api/v1/repositories/${VIRTUAL_KEY}/artifacts/internal-pkg/1.0.0/internal-pkg.tar.gz" \
-    -o "${WORK_DIR}/downloaded.tar.gz" -w '%{http_code}' 2>/dev/null); then
-  # Verify content matches the local upload
-  expected_content="internal-pkg-local-v1.0.0-${RUN_ID}"
-  if [ -f "${WORK_DIR}/downloaded.tar.gz" ]; then
-    actual_content=$(cat "${WORK_DIR}/downloaded.tar.gz")
-    if assert_contains "$actual_content" "$expected_content" \
-        "virtual repo should serve local package content, not upstream"; then
-      pass
-    fi
-  else
-    fail "downloaded file does not exist"
+if curl -sf $CURL_TIMEOUT -H "$(auth_header)" \
+    -o "${WORK_DIR}/downloaded.tar.gz" \
+    "${BASE_URL}/general/${VIRTUAL_KEY}/internal-pkg/1.0.0/internal-pkg.tar.gz" 2>/dev/null; then
+  if assert_eq "$(cat "${WORK_DIR}/downloaded.tar.gz")" "internal-pkg-local-v1.0.0-${RUN_ID}" \
+      "virtual repo should serve local package content, not upstream"; then
+    pass
   fi
 else
-  # Try the format-level download endpoint
-  if curl -sf $CURL_TIMEOUT -H "$(auth_header)" \
-      -o "${WORK_DIR}/downloaded2.tar.gz" \
-      "${BASE_URL}/generic/${VIRTUAL_KEY}/internal-pkg/1.0.0/internal-pkg.tar.gz" 2>/dev/null; then
-    actual_content=$(cat "${WORK_DIR}/downloaded2.tar.gz")
-    expected_content="internal-pkg-local-v1.0.0-${RUN_ID}"
-    if assert_contains "$actual_content" "$expected_content" \
-        "virtual repo should serve local package content via format endpoint"; then
-      pass
-    fi
-  else
-    skip "could not download artifact through virtual repo (endpoint may not support direct download)"
-  fi
+  fail "GET /general/${VIRTUAL_KEY}/internal-pkg/1.0.0/internal-pkg.tar.gz did not resolve to the local member"
 fi
 
 # ---------------------------------------------------------------------------

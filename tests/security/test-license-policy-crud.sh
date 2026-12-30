@@ -194,6 +194,10 @@ else
     got_desc=$(jq -r '.description // empty' "$WORK_DIR/get.json")
     if [ "$got_desc" != "$NEW_DESC" ]; then
       fail "GET description='${got_desc}' did not match expected updated='${NEW_DESC}'"
+    elif [ "$(jq -r '.name // empty' "$WORK_DIR/get.json")" != "$POLICY_NAME" ]; then
+      fail "GET name did not round-trip (expected '${POLICY_NAME}'). body: $(head -c 200 "$WORK_DIR/get.json")"
+    elif ! jq -e '.denied_licenses | index("GPL-3.0") != null' "$WORK_DIR/get.json" > /dev/null 2>&1; then
+      fail "GET denied_licenses does not hold GPL-3.0. body: $(head -c 200 "$WORK_DIR/get.json")"
     else
       pass
     fi
@@ -233,6 +237,8 @@ else
         fail "denied license GPL-3.0 returned compliant='${compliant}' (expected false). body: $(head -c 200 "$WORK_DIR/bad.json")"
       elif [ "$viol_type" != "array" ] || [ "$warn_type" != "array" ]; then
         fail "violations or warnings is not an array (violations=${viol_type}, warnings=${warn_type})"
+      elif ! jq -e '.violations | any(tostring | contains("GPL-3.0"))' "$WORK_DIR/bad.json" > /dev/null 2>&1; then
+        fail "no violation names the denied license GPL-3.0. body: $(head -c 200 "$WORK_DIR/bad.json")"
       else
         pass
       fi
