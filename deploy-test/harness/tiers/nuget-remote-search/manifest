@@ -47,4 +47,5 @@
 # and pypi-contenttype tiers.
 PROFILES="storage.filesystem upstreams.mocknuget-search"
 ORACLE="oracle.sh"
+COVERS="7483"
 RATE_LIMIT_ENABLED="false"
