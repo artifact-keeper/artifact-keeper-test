@@ -54,6 +54,24 @@ expect 0 "only_jobs and tests_sha empty"                BACKEND_TAG=sha-a94c2fd 
 expect 0 "release-candidate.yml: the -scanner digest"   BACKEND_TAG=sha-a94c2fd BACKEND_DIGEST="$DIGEST" GATE_BACKEND_SCANNER_DIGEST="$DIGEST"
 expect 0 "a 128-character name"                         BACKEND_TAG="$(printf 'a%.0s' $(seq 128))"
 
+# The suites are the names release-gate.yml's if: expressions compare
+# inputs.test_suite with, read from there so that a suite added to the gate and
+# not to the validator (or the reverse) is red here.
+echo "validate-gate-inputs.sh: test_suite is a suite the gate knows"
+SUITES="$(grep -v '^ *#' "$ROOT/.github/workflows/release-gate.yml" \
+  | grep -oE "inputs\.test_suite [!=]= '[^']+'" | cut -d"'" -f2 | sort -u)"
+for s in $SUITES; do
+  expect 0 "test_suite: $s"                             BACKEND_TAG=1.12.0 TEST_SUITE="$s"
+done
+known="$(sed -n 's/^SUITES="\(.*\)"$/\1/p' "$V" | tr ' ' '\n' | sort -u)"
+if [ -n "$SUITES" ] && [ "$known" = "$SUITES" ]; then
+  echo "  PASS  the validator's suites are exactly the ones the gate tests for"
+else
+  echo "  FAIL  the validator's suites differ from the ones the gate tests for:"
+  diff <(printf '%s\n' "$known") <(printf '%s\n' "$SUITES") | sed 's/^/        /'
+  fails=$((fails + 1))
+fi
+
 echo "validate-gate-inputs.sh: everything else is refused"
 expect 1 "backend_tag missing"
 expect 1 "backend_tag empty"                            BACKEND_TAG=
@@ -67,6 +85,9 @@ expect 1 "command substitution"                         BACKEND_TAG=1.12.0 CLI_T
 expect 1 "129 characters"                               BACKEND_TAG="$(printf 'a%.0s' $(seq 129))"
 expect 1 "an embedded newline"                          BACKEND_TAG=$'1.12.0\nx'
 expect 1 "a bad test_suite"                             BACKEND_TAG=1.12.0 TEST_SUITE='all;x'
+expect 1 "test_suite: format (a typo of formats)"       BACKEND_TAG=1.12.0 TEST_SUITE=format
+expect 1 "test_suite: upper case"                       BACKEND_TAG=1.12.0 TEST_SUITE=All
+expect 1 "test_suite: two suites"                       BACKEND_TAG=1.12.0 TEST_SUITE='formats repos'
 expect 1 "digest: upper-case hex"                       BACKEND_TAG=1.12.0 BACKEND_DIGEST="sha256:$(printf 'A%.0s' $(seq 64))"
 expect 1 "digest: too short"                            BACKEND_TAG=1.12.0 BACKEND_DIGEST=sha256:abc
 expect 1 "digest: 65 hex digits"                        BACKEND_TAG=1.12.0 BACKEND_DIGEST="${DIGEST}0"

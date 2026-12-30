@@ -17,7 +17,9 @@
 #   WEB_TAG         name
 #   IAC_REF         name
 #   CLI_TAG         name, or empty for the latest release
-#   TEST_SUITE      name
+#   TEST_SUITE      all, or one suite release-gate.yml's if: expressions test for
+#                   (SUITES below). Any other name would skip every suite job
+#                   and still pass.
 #   BACKEND_DIGEST  sha256:<64 hex>, or empty for tag-only
 #   SCANNER_ADAPTER_TAG  an image tag (no '/'), or empty for backend_tag
 #   SCANNER_ADAPTER_DIGEST  sha256:<64 hex>, or empty for tag-only; needs
@@ -44,6 +46,10 @@ DIGEST_RE='^sha256:[0-9a-f]{64}$'
 # An image tag, as the scanner-adapter tag is used: ghcr.io/...:<tag>.
 TAG_RE='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
 SHA_RE='^[0-9a-f]{40}$'
+# Every value release-gate.yml compares inputs.test_suite with. The self-test
+# reads the workflow and fails when the two differ.
+SUITES="admin all auth compatibility dtf formats lifecycle platform promotion pullthrough rbac repos resilience search security stress webhooks"
+SUITE_RE="^(${SUITES// /|})\$"
 # One token: a job id, or dtf-gate/<group>. Lower case only: the selection is
 # matched with contains(), which ignores case, so upper case would be a second
 # spelling of the same job.
@@ -68,7 +74,7 @@ check backend_tag    "${BACKEND_TAG-}"    "$NAME_RE"   0
 check web_tag        "${WEB_TAG-}"        "$NAME_RE"   1
 check iac_ref        "${IAC_REF-}"        "$NAME_RE"   1
 check cli_tag        "${CLI_TAG-}"        "$NAME_RE"   1
-check test_suite     "${TEST_SUITE-}"     "$NAME_RE"   1
+check test_suite     "${TEST_SUITE-}"     "$SUITE_RE"  1
 check backend_digest "${BACKEND_DIGEST-}" "$DIGEST_RE" 1
 check scanner_adapter_tag "${SCANNER_ADAPTER_TAG-}" "$TAG_RE" 1
 check scanner_adapter_digest "${SCANNER_ADAPTER_DIGEST-}" "$DIGEST_RE" 1
