@@ -671,7 +671,7 @@ case "$CMD" in
              shutdown-waiting-connections \
              npm-gated-packument-cache \
              promotion-uncarried-copy-scanned \
-             signing-config-unbind \
+             signing-config-unbind signing-key-delete-conflict \
              oci-remote-upstream-failure \
              proxy-scan-gap-warning \
              go-hosted-zip-latest-order \
