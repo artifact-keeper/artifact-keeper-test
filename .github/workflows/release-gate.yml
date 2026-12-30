@@ -3481,6 +3481,7 @@ jobs:
       # 71 legs plus the advisory matrix (artifact-keeper-test#856).
       # for artifact-keeper#7274).
       # for artifact-keeper#6506).
+      # for artifact-keeper#6870).
       max-parallel: 30
       matrix:
         include:
@@ -4835,6 +4836,13 @@ jobs:
           # dtf-gate.
           - group: maven-virtual-anon-challenge-6494-pending
             tiers: maven-virtual-anon-challenge
+          # A cold Range GET on a Remote OCI blob is asked of upstream as a
+          # Range and a background fill caches the whole layer once
+          # (artifact-keeper#6870, tier oci-remote-cold-range, filesystem,
+          # about 30 s). Advisory until the backend PR merges, then it moves
+          # to dtf-gate.
+          - group: oci-remote-cold-range-6870-pending
+            tiers: oci-remote-cold-range
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a
