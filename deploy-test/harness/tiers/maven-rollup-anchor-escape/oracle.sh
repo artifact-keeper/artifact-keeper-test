@@ -78,11 +78,6 @@ code_put() { # LOCAL_FILE REPO REQUEST_PATH
     -H 'Content-Type: application/octet-stream' \
     --data-binary "@${1}" 2>/dev/null || echo 000
 }
-get_to_file() { # REPO REQUEST_PATH OUTFILE -> prints the http code
-  curl -s -o "${3}" -w '%{http_code}' $CURL_TIMEOUT $CURL_RAW \
-    "${BASE_URL}/maven/${1}/${2}" -H "Authorization: Bearer ${ADMIN_TOKEN}" \
-    2>/dev/null || echo 000
-}
 # NOTE on error handling: common.sh runs under `set -euo pipefail`, so every
 # probe below must swallow its own failure explicitly. An unguarded pipeline
 # whose first stage 404s would kill the oracle mid-suite and report as an
@@ -263,6 +258,7 @@ A4_MD="maven/${ROOT_A}/com/gone/lib/maven-metadata.xml"
 A5_MD="maven/${ROOT_A}/com/re\\pair/lib/maven-metadata.xml"
 # The same keys in the `%5C` spelling both curl and mc accept.
 A1_MD_ENC="maven/${ROOT_A}/com/ba%5Cck/lib/maven-metadata.xml"
+A2_MD_ENC="maven/${ROOT_A}/com/plain/lib/maven-metadata.xml"
 
 # The attribution table is the whole subject of this tier. If it is empty the
 # stack is not on a cloud backend and nothing below can discriminate.
@@ -297,17 +293,18 @@ if [ "$A5_SOURCE" != "operator_repair" ] || [ "${AGED:-0}" -lt 6 ]; then
   end_suite
 fi
 
-# The byte-identity gates are only meaningful if the read path serves the
-# PUBLISHED document verbatim to begin with. Establish that before the sweep.
+# The byte-identity gates compare the STORED object. Up to 1.13.6 a GET served
+# it verbatim; since 1.13.7 (artifact-keeper#7551) a hosted repository builds
+# the version index from its artifact rows, so a GET no longer says anything
+# about the stored document. Establish before the sweep that the store holds
+# the published bytes.
 A1_WANT="$(sha_of "${WORK}/a1.xml")"
 A2_WANT="$(sha_of "${WORK}/a2.xml")"
-PRE="${WORK}/pre.xml"
-PRE_CODE="$(get_to_file "$SWEEP_REPO" "${ROOT_A}/com/ba%5Cck/lib/maven-metadata.xml" "$PRE")"
-PRE_SHA="$(sha_of "$PRE")"
-if [ "$PRE_CODE" != "200" ] || [ "$PRE_SHA" != "$A1_WANT" ]; then
-  begin_test "setup: the published rollup is served back verbatim before any GC"
-  infra_fail "GET of the freshly published rollup returned ${PRE_CODE} with sha256 ${PRE_SHA}, expected 200 and ${A1_WANT}; \
-without this the byte-identity gates below would prove nothing" "$(head -c 400 "$PRE" 2>/dev/null)"
+PRE_SHA="$(mc_sha "$A1_MD_ENC")"
+if [ "$PRE_SHA" != "$A1_WANT" ]; then
+  begin_test "setup: the published rollup is stored verbatim before any GC"
+  infra_fail "the object store holds sha256 ${PRE_SHA} at '${A1_MD_ENC}', expected ${A1_WANT}; \
+without this the byte-identity gates below would prove nothing" "$(mc_sh "mc cat 'l/${BUCKET}/${A1_MD_ENC}'" | head -c 400)"
   end_suite
 fi
 
@@ -392,20 +389,17 @@ fi
 begin_test "A/BOUNDARY: the rollup of a LIVE subtree whose directory contains a backslash is SPARED (row + object + bytes)"
 A1_ROWS="$(attr_rows "$A1_MD")"
 A1_OBJ="$(mc_exists "$A1_MD_ENC")"
-GOT="${WORK}/a1-after.xml"
-A1_CODE="$(get_to_file "$SWEEP_REPO" "${ROOT_A}/com/ba%5Cck/lib/maven-metadata.xml" "$GOT")"
-A1_GOT_SHA="$(sha_of "$GOT")"
-if [ "$A1_ROWS" = "1" ] && [ "$A1_OBJ" = "yes" ] && [ "$A1_CODE" = "200" ] && [ "$A1_GOT_SHA" = "$A1_WANT" ]; then
+A1_GOT_SHA="$(mc_sha "$A1_MD_ENC")"
+if [ "$A1_ROWS" = "1" ] && [ "$A1_OBJ" = "yes" ] && [ "$A1_GOT_SHA" = "$A1_WANT" ]; then
   pass
 else
   fail "MAVEN ROLLUP DATA LOSS (#3492): the storage GC deleted '${A1_MD}' while its JAR '${A1_JAR}' was still live. \
-attribution rows=${A1_ROWS} (want 1), object in the store=${A1_OBJ} (want yes), GET=${A1_CODE}, served sha256=${A1_GOT_SHA} (want ${A1_WANT}). \
+attribution rows=${A1_ROWS} (want 1), object in the store=${A1_OBJ} (want yes), stored sha256=${A1_GOT_SHA} (want ${A1_WANT}). \
 The guard derives its directory-prefix LIKE pattern from the stored key and, without ESCAPE '', reads the literal backslash as \
 Postgres's escape character, so the pattern names 'com/back/lib/' and the live artifact under 'com/ba\\ck/lib/' no longer matches. \
-Note the 200: the Maven read path SYNTHESISES a substitute document, so the loss is silent and the client's published \
+The loss is silent: a GET is answered with a document built from the rows, and the client's published \
 lastUpdated / version list are permanently gone." \
-    "gc=$(cat "$GC_OUT" 2>/dev/null)
-served: $(head -c 500 "$GOT" 2>/dev/null)"
+    "gc=$(cat "$GC_OUT" 2>/dev/null)"
 fi
 
 begin_test "A/BOUNDARY: the spared rollup's .sha1 sidecar survived with it (a rollup and its sidecars stand or fall together)"
@@ -416,14 +410,12 @@ sidecar's fate through the same rollup anchor as its base, so the under-matching
     "key=${A1_SHA1}"
 fi
 
-begin_test "A/CONTROL: the same fixture with a plain-ASCII directory is spared and served byte-identical (the normal case did not regress)"
+begin_test "A/CONTROL: the same fixture with a plain-ASCII directory is spared and stored byte-identical (the normal case did not regress)"
 A2_ROWS="$(attr_rows "$A2_MD")"
-GOT2="${WORK}/a2-after.xml"
-A2_CODE="$(get_to_file "$SWEEP_REPO" "${ROOT_A}/com/plain/lib/maven-metadata.xml" "$GOT2")"
-A2_GOT_SHA="$(sha_of "$GOT2")"
-if [ "$A2_ROWS" = "1" ] && [ "$A2_CODE" = "200" ] && [ "$A2_GOT_SHA" = "$A2_WANT" ]; then pass; else
-  fail "an anchored rollup under a plain directory was not served back intact: rows=${A2_ROWS} (want 1), GET=${A2_CODE}, \
-sha256=${A2_GOT_SHA} (want ${A2_WANT}). This control must hold on BOTH images." "gc=$(cat "$GC_OUT" 2>/dev/null)"
+A2_GOT_SHA="$(mc_sha "$A2_MD_ENC")"
+if [ "$A2_ROWS" = "1" ] && [ "$A2_GOT_SHA" = "$A2_WANT" ]; then pass; else
+  fail "an anchored rollup under a plain directory was not kept intact: rows=${A2_ROWS} (want 1), \
+stored sha256=${A2_GOT_SHA} (want ${A2_WANT}). This control must hold on BOTH images." "gc=$(cat "$GC_OUT" 2>/dev/null)"
 fi
 
 begin_test "A/CONTROL: an operator_repair attribution row is preserved even though nothing anchors it (#3431 source allowlist)"
