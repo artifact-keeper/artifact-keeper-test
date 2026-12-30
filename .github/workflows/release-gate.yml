@@ -3465,8 +3465,8 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 71 legs plus dtf-advisory's 16 (artifact-keeper-test#856; recounted
-      # for artifact-keeper#6754).
+      # 71 legs plus dtf-advisory's 17 (artifact-keeper-test#856; recounted
+      # for artifact-keeper#6748).
       max-parallel: 30
       matrix:
         include:
@@ -4710,6 +4710,15 @@ jobs:
           # dtf-gate's fixes-1.13.0-robustness.
           - group: lifecycle-1.13.0-lc3-pending
             tiers: lifecycle-oci-held-child gradle-delete-stored-metadata
+          # A PyPI Virtual with `pypi_union_remotes` lists the files of every
+          # Remote member on /simple/<project>/, one entry per filename with
+          # the higher-priority member winning, and leaves a member that is
+          # down out with the page marked partial (artifact-keeper#6748;
+          # pypi-virtual-remote-union; filesystem + upstreams.mockpypi-union,
+          # under a minute). Advisory until the backend PR merges, then it
+          # moves to dtf-gate.
+          - group: pypi-union-6748-pending
+            tiers: pypi-virtual-remote-union
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a
