@@ -18,6 +18,9 @@
 #        type but Remote): extensionquery with VSIXPackage file entries and the
 #        engine property, vspackage 307 to the legacy download, paging with
 #        TotalCount, quarantined versions left out.
+# #6930  The linux-x64 hostedonly package keeps its target in files[].source
+#        and both redirects. A darwin-arm64 request gets 404 for hostedonly
+#        and the published universal bytes for shared.
 # #3962  A virtual repository aggregates its members' galleries in priority
 #        order; a hosted member shadows a remote extension of the same id; a
 #        failing member is skipped; vspackage on a virtual stays 501.
@@ -64,3 +67,4 @@ PROFILES="storage.filesystem upstreams.mock-recorder"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
 UPSTREAM_ALLOW_PRIVATE_IPS="true"
+COVERS="6930"
