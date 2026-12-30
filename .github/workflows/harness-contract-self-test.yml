@@ -69,6 +69,8 @@ on:
       - 'deploy-test/harness/run.sh'
       - 'deploy-test/harness/lib/exit_codes.sh'
       - 'deploy-test/harness/lib/stack_diag.sh'
+      - 'deploy-test/harness/lib/registry_retry.sh'
+      - 'deploy-test/harness/ghcr-docker-auth.sh'
       - 'scripts/clean-install-smoke.sh'
       - 'scripts/tests/test-clean-install-smoke-exit-codes.sh'
       - 'scripts/create-test-namespace.sh'
@@ -99,6 +101,8 @@ on:
       - 'deploy-test/harness/run.sh'
       - 'deploy-test/harness/lib/exit_codes.sh'
       - 'deploy-test/harness/lib/stack_diag.sh'
+      - 'deploy-test/harness/lib/registry_retry.sh'
+      - 'deploy-test/harness/ghcr-docker-auth.sh'
       - 'scripts/clean-install-smoke.sh'
       - 'scripts/tests/test-clean-install-smoke-exit-codes.sh'
       - 'scripts/create-test-namespace.sh'
@@ -208,6 +212,12 @@ jobs:
       # loudly as INFRA, never silently (#728).
       - name: Run apt install retry helper self-test
         run: bash scripts/ci/selftest-apt-install-retry.sh
+
+      # The gate's one-shot ghcr.io calls (workflow-token docker login and the
+      # candidate pull) ride out a registry EOF/503 with a bounded retry and
+      # fail as INFRA after the last attempt (artifact-keeper run 46937192727).
+      - name: Run registry retry self-test
+        run: bash scripts/ci/selftest-registry-retry.sh
 
       # The dtf-advisory outcome mapper and run-tiers.sh's aggregate exit
       # code: INFRA is retried once and warned about, a product FAIL is red
