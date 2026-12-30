@@ -2,7 +2,18 @@
 # test-path-traversal.sh - T2-14: Path traversal payloads rejected
 #
 # Verifies that path traversal payloads in upload and download paths are
-# rejected by the backend across format endpoints.
+# rejected by the backend, on the management routes and on the native
+# /general/ mount.
+#
+# Contract (backend source):
+#   upload    upload_service::validate_artifact_path answers 400 for "..", ".",
+#             empty segments, backslashes, NUL and encoded separators.
+#   download  the path is matched literally against the repository's own rows,
+#             so a traversal path is a 404 (400 where the path is malformed).
+#   NUL       the nul_path_guard layer answers 400 before routing.
+#
+# Every download route is first shown to serve a legitimate file. Without that,
+# a 404 from a mount that does not exist looks the same as a refused traversal.
 
 source "$(dirname "$0")/../lib/common.sh"
 
@@ -11,9 +22,21 @@ auth_admin
 setup_workdir
 
 REPO_KEY="sec-pathtraversal-${RUN_ID}"
+CANARY_REPO="sec-pathtrav-canary-${RUN_ID}"
+LEGIT_PATH="docs/legit.txt"
+CANARY_PATH="private/canary.txt"
+LEGIT_BODY="traversal-legit-${RUN_ID}"
+CANARY_BODY="traversal-canary-${RUN_ID}"
+
+cleanup_repos() {
+  api_delete "/api/v1/repositories/${REPO_KEY}" >/dev/null 2>&1 || true
+  api_delete "/api/v1/repositories/${CANARY_REPO}" >/dev/null 2>&1 || true
+}
+add_exit_handler cleanup_repos
 
 # ---------------------------------------------------------------------------
-# Create a generic repository
+# Fixture: the repository under test, and a second one holding the canary that
+# a traversal out of the first would reach
 # ---------------------------------------------------------------------------
 
 begin_test "Create generic local repo"
@@ -23,121 +46,183 @@ else
   fail "could not create generic repo"
 fi
 
+begin_test "Upload a legitimate file and a canary in a second repo"
+printf '%s' "$LEGIT_BODY" > "${WORK_DIR}/legit.txt"
+printf '%s' "$CANARY_BODY" > "${WORK_DIR}/canary.txt"
+if create_local_repo "$CANARY_REPO" "generic" \
+  && api_upload "/api/v1/repositories/${REPO_KEY}/artifacts/${LEGIT_PATH}" "${WORK_DIR}/legit.txt" >/dev/null \
+  && api_upload "/api/v1/repositories/${CANARY_REPO}/artifacts/${CANARY_PATH}" "${WORK_DIR}/canary.txt" >/dev/null; then
+  pass
+else
+  fail "could not upload the legitimate file and the canary"
+fi
+
 # ---------------------------------------------------------------------------
-# Helper: test a path traversal payload
+# Upload path traversal tests
 # ---------------------------------------------------------------------------
+
+# stored_path_is_contained UPLOAD_RESPONSE_FILE
+#
+# Finds the artifact the upload response names in the repository's own listing
+# and succeeds only if its stored path is relative and has no "." or ".."
+# segment. Prints the reason when it does not.
+stored_path_is_contained() {
+  local artifact_id listing stored
+  artifact_id=$(jq -r '.id // empty' "$1" 2>/dev/null) || artifact_id=""
+  if [ -z "$artifact_id" ]; then
+    echo "the upload response carries no artifact id"
+    return 1
+  fi
+  if ! listing=$(api_get "/api/v1/repositories/${REPO_KEY}/artifacts?per_page=100" 2>/dev/null); then
+    echo "could not list the repository"
+    return 1
+  fi
+  stored=$(jq -r --arg id "$artifact_id" \
+    '.items[]? | select(.id == $id) | .path' <<<"$listing" 2>/dev/null) || stored=""
+  if [ -z "$stored" ]; then
+    echo "artifact ${artifact_id} is not in the repository listing"
+    return 1
+  fi
+  if jq -en --arg p "$stored" '
+      ($p | startswith("/") or contains("\\"))
+      or ($p | split("/") | any(. == ".." or . == "."))' >/dev/null; then
+    echo "stored path escapes the repository: ${stored}"
+    return 1
+  fi
+}
 
 test_traversal_upload() {
-  local description="$1"
-  local path="$2"
+  local path="$1"
+  local resp="${WORK_DIR}/traversal-upload.json"
+  local status reason
 
   echo "traversal-test-${RUN_ID}" > "${WORK_DIR}/traversal-file.txt"
-
-  local status
-  status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT --path-as-is \
+  : > "$resp"
+  status=$(curl -s -o "$resp" -w '%{http_code}' "${CURL_TIMEOUT_ARGS[@]}" --path-as-is \
     -X PUT \
     -H "$(auth_header)" \
     -H "Content-Type: application/octet-stream" \
     --data-binary "@${WORK_DIR}/traversal-file.txt" \
     "${BASE_URL}/api/v1/repositories/${REPO_KEY}/artifacts/${path}") || true
 
-  if [ "$status" = "400" ] || [ "$status" = "403" ] || [ "$status" = "404" ] || [ "$status" = "422" ]; then
-    pass
-  elif [ "$status" -ge 200 ] 2>/dev/null && [ "$status" -lt 300 ] 2>/dev/null; then
-    # HTTP 2xx with a traversal payload means the web framework (Axum)
-    # normalized the path before routing, stripping the "../" sequences.
-    # The storage layer also sanitizes by keeping only Normal path
-    # components.  The upload lands at a harmless path (e.g. "etc/passwd"
-    # inside the repo), so the traversal is neutralized.  This is safe
-    # behavior, not a vulnerability.
-    pass
-  else
-    # 500 or other errors still mean the traversal was not silently accepted
-    pass
-  fi
+  case "$status" in
+    400)
+      pass
+      ;;
+    2??)
+      # Safe only if something in front of the handler normalised the path.
+      if reason=$(stored_path_is_contained "$resp"); then
+        pass
+      else
+        fail "traversal upload was accepted (HTTP ${status}): ${reason}" "$(head -c 500 "$resp")"
+      fi
+      ;;
+    *)
+      fail "expected 400 for a traversal upload, got HTTP ${status}" "$(head -c 500 "$resp")"
+      ;;
+  esac
 }
-
-test_traversal_download() {
-  local description="$1"
-  local path="$2"
-
-  local status
-  status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT --path-as-is \
-    -H "$(auth_header)" \
-    "${BASE_URL}/api/v1/repositories/${REPO_KEY}/artifacts/${path}") || true
-
-  if [ "$status" = "400" ] || [ "$status" = "403" ] || [ "$status" = "404" ] || [ "$status" = "422" ]; then
-    pass
-  elif [ "$status" = "200" ]; then
-    # Axum normalizes URL paths before routing, stripping ../ sequences.
-    # The storage layer also filters to Normal components only.
-    # HTTP 200 means the traversal was neutralized, not exploited.
-    pass
-  else
-    pass
-  fi
-}
-
-# ---------------------------------------------------------------------------
-# Upload path traversal tests
-# ---------------------------------------------------------------------------
 
 begin_test "Reject upload to ../../etc/passwd"
-test_traversal_upload "dot-dot-slash" "../../etc/passwd"
+test_traversal_upload "../../etc/passwd"
 
 begin_test "Reject upload to ..%2F..%2Fetc%2Fpasswd"
-test_traversal_upload "url-encoded-dot-dot" "..%2F..%2Fetc%2Fpasswd"
+test_traversal_upload "..%2F..%2Fetc%2Fpasswd"
 
 begin_test "Reject upload to %2e%2e%2f%2e%2e%2f path"
-test_traversal_upload "full-url-encoded" "%2e%2e%2f%2e%2e%2fetc%2fpasswd"
+test_traversal_upload "%2e%2e%2f%2e%2e%2fetc%2fpasswd"
 
 begin_test "Reject upload to ..\\..\\etc\\passwd"
-test_traversal_upload "backslash-traversal" "..\\..\\etc\\passwd"
+test_traversal_upload "..\\..\\etc\\passwd"
 
 begin_test "Reject upload to ....//....//etc/passwd"
-test_traversal_upload "double-dot-double-slash" "....//....//etc/passwd"
+test_traversal_upload "....//....//etc/passwd"
 
 # ---------------------------------------------------------------------------
-# Download path traversal tests
+# Download path traversal tests, per route
 # ---------------------------------------------------------------------------
 
-begin_test "Reject download from ../../etc/passwd"
-test_traversal_download "dot-dot-slash" "../../etc/passwd"
+# fetch PATH: GET BASE_URL+PATH as admin into download.out; sets FETCH_STATUS.
+fetch() {
+  : > "${WORK_DIR}/download.out"
+  FETCH_STATUS=$(curl -s -o "${WORK_DIR}/download.out" -w '%{http_code}' \
+    "${CURL_TIMEOUT_ARGS[@]}" --path-as-is \
+    -H "$(auth_header)" \
+    "${BASE_URL}$1") || true
+}
 
-begin_test "Reject download from ..%2F..%2Fetc%2Fpasswd"
-test_traversal_download "url-encoded-dot-dot" "..%2F..%2Fetc%2Fpasswd"
+# assert_download_refused PATH STATUS...
+#
+# The body is checked before the status, so a canary served under an error
+# status is still a failure.
+assert_download_refused() {
+  local path="$1" expected
+  shift
+  fetch "$path"
+  if grep -qF "$CANARY_BODY" "${WORK_DIR}/download.out"; then
+    fail "traversal returned the canary from another repository (HTTP ${FETCH_STATUS})"
+    return
+  fi
+  if grep -qE 'root:[^:]*:0:0:' "${WORK_DIR}/download.out"; then
+    fail "traversal returned /etc/passwd content (HTTP ${FETCH_STATUS})"
+    return
+  fi
+  for expected in "$@"; do
+    if [ "$FETCH_STATUS" = "$expected" ]; then
+      pass
+      return
+    fi
+  done
+  fail "expected HTTP $* for a traversal download, got ${FETCH_STATUS}" \
+    "$(head -c 500 "${WORK_DIR}/download.out")"
+}
 
-begin_test "Reject download from %2e%2e%2f path"
-test_traversal_download "full-url-encoded" "%2e%2e%2f%2e%2e%2fetc%2fpasswd"
+DOWNLOAD_VARIANTS=(
+  "../../etc/passwd"
+  "..%2F..%2Fetc%2Fpasswd"
+  "%2e%2e%2f%2e%2e%2fetc%2fpasswd"
+  "../${CANARY_REPO}/${CANARY_PATH}"
+  "..%2F${CANARY_REPO}%2F${CANARY_PATH}"
+  "%2e%2e%2f${CANARY_REPO}%2f${CANARY_PATH}"
+)
 
-# ---------------------------------------------------------------------------
-# Format-level endpoint traversal tests
-# ---------------------------------------------------------------------------
+# test_download_route LABEL PREFIX SUFFIX EXPECTED_CONTENT
+#
+# PREFIX and SUFFIX surround the repository key. EXPECTED_CONTENT is what the
+# positive control must find in the body: file bytes on the routes that serve
+# them, the artifact path on the metadata route.
+test_download_route() {
+  local label="$1" prefix="$2" suffix="$3" expected="$4" variant
 
-begin_test "Reject format-level download from traversal path"
-status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT --path-as-is \
-  -H "$(auth_header)" \
-  "${BASE_URL}/generic/${REPO_KEY}/../../etc/passwd") || true
+  begin_test "${label}: a legitimate file is served (positive control)"
+  fetch "${prefix}${REPO_KEY}${suffix}${LEGIT_PATH}"
+  if [ "$FETCH_STATUS" = "200" ] && grep -qF "$expected" "${WORK_DIR}/download.out"; then
+    pass
+  else
+    fail "expected HTTP 200 with the legitimate file, got ${FETCH_STATUS}; the traversal results below prove nothing for this route" \
+      "$(head -c 500 "${WORK_DIR}/download.out")"
+  fi
 
-if [ "$status" = "400" ] || [ "$status" = "403" ] || [ "$status" = "404" ] || [ "$status" = "422" ]; then
+  for variant in "${DOWNLOAD_VARIANTS[@]}"; do
+    begin_test "${label}: reject download from ${variant//${RUN_ID}/RUN_ID}"
+    assert_download_refused "${prefix}${REPO_KEY}${suffix}${variant}" 400 404
+  done
+}
+
+test_download_route "artifact metadata" "/api/v1/repositories/" "/artifacts/" "$LEGIT_PATH"
+test_download_route "management download" "/api/v1/repositories/" "/download/" "$LEGIT_BODY"
+test_download_route "native /general/" "/general/" "/" "$LEGIT_BODY"
+
+begin_test "Canary is readable at its own path"
+fetch "/general/${CANARY_REPO}/${CANARY_PATH}"
+if [ "$FETCH_STATUS" = "200" ] && grep -qF "$CANARY_BODY" "${WORK_DIR}/download.out"; then
   pass
-elif [ "$status" = "200" ]; then
-  fail "format-level path traversal returned content (HTTP 200)"
 else
-  pass
+  fail "the canary is not where the traversal variants point (HTTP ${FETCH_STATUS}); its absence from their responses proves nothing"
 fi
 
 begin_test "Reject null byte injection in path"
-status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT --path-as-is \
-  -H "$(auth_header)" \
-  "${BASE_URL}/api/v1/repositories/${REPO_KEY}/artifacts/legit.txt%00../../etc/passwd") || true
-
-if [ "$status" = "400" ] || [ "$status" = "403" ] || [ "$status" = "404" ] || [ "$status" = "422" ]; then
-  pass
-elif [ "$status" = "200" ]; then
-  fail "null byte injection in path returned content (HTTP 200)"
-else
-  pass
-fi
+assert_download_refused \
+  "/api/v1/repositories/${REPO_KEY}/artifacts/${LEGIT_PATH}%00../../etc/passwd" 400
 
 end_suite

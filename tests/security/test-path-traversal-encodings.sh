@@ -42,8 +42,8 @@
 #
 # Tracked in artifact-keeper#3545 (test-side: artifact-keeper-test#388). The
 # status assertion should land in the same change as the backend fix. Note
-# that tests/security/test-path-traversal.sh:130 already sends this input and
-# records the 500 as a pass via its final `else pass` branch.
+# that tests/security/test-path-traversal.sh also sends a NUL byte and requires
+# HTTP 400 for it, so a backend that still answers 500 fails there.
 
 source "$(dirname "$0")/../lib/common.sh"
 

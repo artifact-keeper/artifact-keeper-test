@@ -39,16 +39,15 @@ delete_created_webhook() {
 
 # test_webhook_ssrf DESCRIPTION URL [ALLOWLIST_EXEMPTABLE]
 #
-# Asserts a webhook with an SSRF URL is rejected (400/422). The optional
-# third argument marks an RFC1918-private target that the test deploy MAY
-# intentionally allowlist for the in-cluster webhook mock receiver
-# (WEBHOOK_ALLOW_PRIVATE_IPS / AK_SSRF_ALLOW_PRIVATE_CIDRS; see
-# helm/values-test-full.yaml and the cache-poisoning sibling). For those
-# targets an "accepted" (200/201) result is SKIPPED, not failed, because it
-# reflects the deploy's documented private-CIDR allowlist rather than a
-# vulnerability. Cloud-metadata and loopback targets are NEVER marked
-# exemptable: the backend hard-blocks them under every allowlist, so they
-# stay strict fail-on-accept here.
+# Asserts a webhook with an SSRF URL is refused with 400, the status of the
+# backend's outbound-URL validation. Any other status fails, 5xx included.
+#
+# The optional third argument marks an RFC1918 literal, the only target class a
+# deploy can permit. helm/values-test.yaml does so (WEBHOOK_ALLOW_PRIVATE_IPS),
+# so on an ad-hoc run an accepted one is a skip. The release gate deploys
+# helm/values-test-full.yaml, whose CIDR allowlist excludes every address probed
+# here, so under RELEASE_GATE=1 an accepted one fails. Loopback, metadata and
+# blocked service names are refused under every setting and are never marked.
 test_webhook_ssrf() {
   local description="$1"
   local url="$2"
@@ -64,21 +63,18 @@ test_webhook_ssrf() {
     -d "{\"name\":\"${webhook_name}\",\"url\":\"${url}\",\"events\":[\"artifact_uploaded\"]}" \
     "${BASE_URL}/api/v1/webhooks") || true
 
-  if [ "$status" = "400" ] || [ "$status" = "422" ]; then
+  if [ "$status" = "400" ]; then
     pass
   elif [ "$status" = "200" ] || [ "$status" = "201" ]; then
     if ! delete_created_webhook "$create_resp"; then
       fail "could not delete webhook ${webhook_name} after it was accepted (${description}, HTTP ${status}); it stays subscribed on the shared backend" "$(head -c 500 "$create_resp")"
-    elif [ "$allowlist_exemptable" = "1" ]; then
+    elif [ "$allowlist_exemptable" = "1" ] && [ "${RELEASE_GATE:-0}" != "1" ]; then
       skip "private-CIDR webhook allowlist active in this deploy (${description}, HTTP ${status}); RFC1918 target intentionally permitted (artifact-keeper#1224 / artifact-keeper-test#122)"
     else
       fail "webhook with SSRF URL was accepted (${description}, HTTP ${status})"
     fi
-  elif [ "$status" = "404" ]; then
-    skip "webhook endpoint not available (HTTP 404)"
   else
-    # 401/403/500 all indicate the URL was not silently accepted
-    pass
+    fail "expected 400 for a webhook with an SSRF URL (${description}), got HTTP ${status}" "$(head -c 500 "$create_resp")"
   fi
 }
 
@@ -86,29 +82,29 @@ test_webhook_ssrf() {
 # Helper: test that a remote repo with a given upstream URL is rejected
 # ---------------------------------------------------------------------------
 
+# Loopback, metadata and localhost upstreams are refused under every
+# private-address setting, so no deploy makes an accepted one legitimate.
 test_remote_repo_ssrf() {
   local description="$1"
   local url="$2"
   local repo_key
   repo_key="sec-ssrf-rr-${RUN_ID}-$(echo "$description" | tr ' /' '-' | head -c 15)"
 
-  local status
-  status=$(curl -s -o /dev/null -w '%{http_code}' $CURL_TIMEOUT \
+  local status create_resp="${WORK_DIR}/remote-create.json"
+  status=$(curl -s -o "$create_resp" -w '%{http_code}' $CURL_TIMEOUT \
     -X POST \
     -H "$(auth_header)" \
     -H "Content-Type: application/json" \
     -d "{\"key\":\"${repo_key}\",\"name\":\"${repo_key}\",\"format\":\"generic\",\"repo_type\":\"remote\",\"upstream_url\":\"${url}\"}" \
     "${BASE_URL}/api/v1/repositories") || true
 
-  if [ "$status" = "400" ] || [ "$status" = "422" ]; then
+  if [ "$status" = "400" ]; then
     pass
   elif [ "$status" = "200" ] || [ "$status" = "201" ]; then
-    # Clean up
     api_delete "/api/v1/repositories/${repo_key}" >/dev/null 2>&1 || true
-    skip "remote repo SSRF protection not implemented yet (${description}, HTTP ${status})"
+    fail "remote repo with SSRF upstream was accepted (${description}, HTTP ${status})"
   else
-    # 409 (conflict), 401, 403, 500 all mean the SSRF URL was not exploitable
-    pass
+    fail "expected 400 for a remote repo with an SSRF upstream (${description}), got HTTP ${status}" "$(head -c 500 "$create_resp")"
   fi
 }
 
@@ -132,8 +128,7 @@ test_webhook_ssrf "localhost" "http://localhost:8080/callback"
 # the in-cluster pod/service CIDR for the webhook mock receiver
 # (helm/values-test-full.yaml). These probe IPs (10.0.0.1 / 172.16.0.1 /
 # 192.168.1.1) are OUTSIDE that CIDR, so under the current deploy they are
-# still BLOCKED (400) and these cases PASS; the skip path only fires if a
-# broader blanket private-IP toggle is in effect.
+# BLOCKED (400) on the gate; see test_webhook_ssrf for ad-hoc deploys.
 begin_test "Webhook SSRF: private 10.x range"
 test_webhook_ssrf "private-10x" "http://10.0.0.1/callback" 1
 
@@ -163,10 +158,10 @@ begin_test "Webhook SSRF: Azure metadata hostname"
 test_webhook_ssrf "azure-metadata-host" "http://metadata.azure.com/metadata/instance"
 
 begin_test "Webhook SSRF: in-cluster database service name"
-test_webhook_ssrf "svc-postgres" "http://postgres:5432/" 1
+test_webhook_ssrf "svc-postgres" "http://postgres:5432/"
 
 begin_test "Webhook SSRF: in-cluster cache service name"
-test_webhook_ssrf "svc-redis" "http://redis:6379/" 1
+test_webhook_ssrf "svc-redis" "http://redis:6379/"
 
 # ---------------------------------------------------------------------------
 # Remote repo upstream SSRF tests
@@ -185,7 +180,8 @@ begin_test "Remote repo SSRF: localhost"
 test_remote_repo_ssrf "localhost" "http://localhost:5432/"
 
 # ---------------------------------------------------------------------------
-# Verify that legitimate external URLs are still accepted
+# Verify that legitimate external URLs are still accepted. Without this, a
+# backend that refuses every request would pass everything above.
 # ---------------------------------------------------------------------------
 
 begin_test "Legitimate external webhook URL is accepted"
@@ -204,10 +200,17 @@ if [ "$legit_status" = "200" ] || [ "$legit_status" = "201" ]; then
   else
     fail "could not delete webhook ${legit_name} after it was accepted; it stays subscribed on the shared backend" "$(head -c 500 "$legit_resp")"
   fi
-elif [ "$legit_status" = "404" ]; then
-  skip "webhook endpoint not available"
 else
-  skip "legitimate webhook URL returned HTTP ${legit_status} (endpoint may require additional config)"
+  fail "expected 200/201 for a legitimate webhook URL, got HTTP ${legit_status}" "$(head -c 500 "$legit_resp")"
+fi
+
+begin_test "Legitimate external upstream URL is accepted"
+legit_repo="sec-ssrf-legit-rr-${RUN_ID}"
+if create_repo "$legit_repo" "generic" "remote" "https://example.com/"; then
+  api_delete "/api/v1/repositories/${legit_repo}" >/dev/null 2>&1 || true
+  pass
+else
+  fail "a remote repo with a legitimate upstream was refused"
 fi
 
 end_suite
