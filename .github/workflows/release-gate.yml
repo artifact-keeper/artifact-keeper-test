@@ -3469,6 +3469,7 @@ jobs:
       # for artifact-keeper#6975).
       # for artifact-keeper#6974).
       # for artifact-keeper#7510).
+      # for artifact-keeper#7400).
       max-parallel: 30
       matrix:
         include:
@@ -4733,6 +4734,13 @@ jobs:
           # Advisory until the backend PR merges, then it moves to dtf-gate.
           - group: shutdown-waiting-connections-7510-pending
             tiers: shutdown-waiting-connections
+          # An npm Virtual with an age-gated member serves its packument from
+          # the computed-packument cache and still lists exactly what the gate
+          # releases (artifact-keeper#7400, tier npm-gated-packument-cache,
+          # filesystem + mock-files, about two minutes). Advisory until the
+          # backend PR merges, then it moves to dtf-gate.
+          - group: npm-gated-packument-cache-7400-pending
+            tiers: npm-gated-packument-cache
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a
