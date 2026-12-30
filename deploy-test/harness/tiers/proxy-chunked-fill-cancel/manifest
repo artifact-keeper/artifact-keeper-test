@@ -1,0 +1,32 @@
+# DTF tier manifest: proxy-chunked-fill-cancel  (artifact-keeper#7212)
+# Profile-set: filesystem + upstreams.mock-upstream-limits (the
+# proxy-upstream-limits mock, here serving chunked bodies), with
+# PROXY_UPSTREAM_FINISH_FILL_ON_DISCONNECT exported below and passed to the
+# backend by the profile.
+#
+# THE GAP (#7212)
+#   A streamed fill only checked what it wrote against the upstream
+#   Content-Length, and the tee closed its channel the same way at upstream
+#   EOF and when the fill was dropped. With a chunked upstream (no length) a
+#   fill cancelled with its client committed the prefix it had, and the next
+#   request was served that prefix from the cache with a 200.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with artifact-keeper#7212's PR)
+#   hang-up     with PROXY_UPSTREAM_FINISH_FILL_ON_DISCONNECT=false a client that
+#               hangs up 1 s into a trickled 2 MiB chunked object cancels the
+#               fill. The next download is the whole object, fetched from the
+#               upstream again (main: the prefix, from the cache).
+#   CONTROL     a whole chunked download still commits: the second download of
+#               it is served from the cache, the upstream sees one GET.
+#
+# Red: upstream main before the #7212 PR. Advisory in dtf-advisory's
+# proxy-chunked-7212-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: about 20 s. RATE_LIMIT_ENABLED=false, UPSTREAM_ALLOW_PRIVATE_IPS
+# (private subnet).
+PROFILES="storage.filesystem upstreams.mock-upstream-limits"
+ORACLE="oracle.sh"
+COVERS="7212"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
+export PROXY_UPSTREAM_FINISH_FILL_ON_DISCONNECT="false"
