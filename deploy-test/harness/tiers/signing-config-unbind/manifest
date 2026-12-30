@@ -1,0 +1,30 @@
+# DTF tier manifest: signing-config-unbind (artifact-keeper#7521, #7522)
+# Profile-set: filesystem only, every step is an API call.
+#
+# THE BUGS
+#   #7521: POST /api/v1/signing/repositories/{id}/config kept the stored key
+#          when signing_key_id was null, so a key could never be unbound.
+#   #7522: a repository's signing keys go with it, but another repository's
+#          signing config can use one of them. Deleting the first repository
+#          answered 202 and its delete job then failed on that binding, after
+#          renaming the repository.
+#
+# THE PRIMITIVES
+#   Generic Local repositories A and B, an rsa key of A bound by B's config,
+#   and a repository C whose config binds its own key.
+#
+# THE GATES
+#   (FIX)      deleting A answers 409 naming B and A keeps its key (main: 202,
+#              A renamed away)
+#   (FIX)      "signing_key_id": null unbinds the key and keeps the other
+#              settings (main: the key stays bound)
+#   (FIX)      after the unbind, deleting A completes (main: the job fails or
+#              never finishes)
+#   (CONTROL)  must hold on BOTH images: an update without signing_key_id
+#              keeps the key, and C, bound to its own key, deletes
+#
+# RATE_LIMIT_ENABLED=false: a few dozen calls back to back.
+COVERS="7521 7522"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
