@@ -1,0 +1,32 @@
+# DTF tier manifest: go-hosted-zip-latest-order  (artifact-keeper#7409)
+# Profile-set: filesystem.
+#
+# THE GAP (#7409)
+#   A hosted Go PUT stored any body as the module .zip (and any body as the
+#   .mod), @latest answered the last upload even when it was lower or a
+#   prerelease, @v/list came in text order (v1.10.0 before v1.2.0), and a
+#   Virtual's @latest never looked at its hosted members.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7409 PR)
+#   FIX       a .zip PUT that is not a zip, has an entry outside
+#             module@version/, or whose go.mod names another module answers
+#             400 and nothing is served
+#   FIX       a .mod PUT naming another module answers 400
+#   FIX       after v1.20.0 then v1.3.0, @latest is v1.20.0, and still after
+#             v1.40.0-beta.1
+#   FIX       @v/list of v1.2.0, v1.10.0, v1.9.0 is in semver order
+#   FIX       a Virtual over the hosted repository answers @latest v1.20.0
+#   CONTROL   a real module publishes (201) and downloads byte for byte, and a
+#             module with only prereleases has its highest as @latest
+#
+# Egress: none.
+#
+# Red: upstream main before the #7409 PR. Advisory in dtf-advisory's
+# go-hosted-zip-latest-order-7409-pending until it merges, then required in
+# dtf-gate.
+#
+# Wall clock: a few seconds once the stack is up.
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+COVERS="7409"
+RATE_LIMIT_ENABLED="false"
