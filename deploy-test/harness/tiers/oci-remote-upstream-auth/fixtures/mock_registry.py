@@ -32,6 +32,14 @@ Behaviour is selected by the first path segment of the image name in
                credentials and an anonymous token otherwise; the registry
                serves the manifest only for the good token.  (#3591)
 
+For any blob, manifest or tag-list request (no token exchange), used by the
+oci-remote-upstream-failure tier:
+
+  throttle/*   429 with `Retry-After: 42`.                   (#7437)
+  throttlebare/*  429 without a Retry-After.                 (#7437)
+  down/*       503.                                          (#7437)
+  blobdeny/*   403 to every request, credentials or not.     (#7437)
+
 Every token request is recorded with its port, scope and whether (and for whom)
 an Authorization header was presented; every registry request is recorded too.
 GET /__log returns the records as JSON.
@@ -40,6 +48,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import ssl
 import subprocess
 import threading
@@ -60,6 +69,13 @@ MANIFEST = json.dumps({
 }, separators=(",", ":")).encode()
 MANIFEST_DIGEST = "sha256:" + hashlib.sha256(MANIFEST).hexdigest()
 GOOD_TOKEN = "tok-good"
+FAILING = {
+    "throttle": (429, {"Retry-After": "42"}),
+    "throttlebare": (429, {}),
+    "down": (503, {}),
+    "blobdeny": (403, {}),
+}
+FAILING_PATH = re.compile(r"^/v2/(.+)/(blobs|manifests|tags)/")
 LOCK = threading.Lock()
 RECORDS = []
 
@@ -130,6 +146,15 @@ def make_handler(port):
             auth = self.headers.get("Authorization") or ""
             if path in ("/v2", "/v2/"):
                 return self.send(200, b"{}", {"Content-Type": "application/json"}, head)
+            failing = FAILING_PATH.match(path)
+            if failing and failing.group(1).split("/")[0] in FAILING:
+                image = failing.group(1)
+                code, headers = FAILING[image.split("/")[0]]
+                record({"kind": "registry", "port": port, "method": self.command, "image": image,
+                        "auth": auth.split(" ")[0].lower() if auth else None})
+                body = json.dumps({"errors": [{"code": "TOOMANYREQUESTS" if code == 429 else "UNAVAILABLE"
+                                               if code == 503 else "DENIED", "message": "mock"}]}).encode()
+                return self.send(code, body, {"Content-Type": "application/json", **headers}, head)
             if "/manifests/" not in path:
                 return self.send(404, b'{"errors":[{"code":"NAME_UNKNOWN"}]}', {"Content-Type": "application/json"}, head)
             image = path[len("/v2/"):].split("/manifests/")[0]
