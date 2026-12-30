@@ -1,0 +1,40 @@
+# DTF tier manifest: npm-packument-stale-markers (artifact-keeper#7399)
+# Profile-set: filesystem + a run-time-filled upstream (upstreams.mock-files:
+# the stdlib-python server on 172.16.<slot>.76 whose files the oracle writes
+# over a control API, and whose paths it can force to a status).
+#
+# THE BUG
+# An npm Remote whose cached packument is past its TTL serves it under the
+# stale-if-error grace (#4581) when the upstream answers 5xx. The serve worked,
+# but the buffered packument fetch dropped the stale marker, so the packument
+# had no `Warning: 110` and no `X-AK-Stale-Since`, unlike every other format
+# (docs/proxy-cache-freshness.md). The version document, the dist-tags listing
+# and a Virtual's merge over that member had none either.
+#
+# THE PRIMITIVES
+#   A Remote with cache_ttl_seconds=2 expires the packument 2 s after it is
+#   cached. The oracle primes it with one full packument GET, waits out the
+#   TTL, forces the mock path to 500 and reads again. The full packument is
+#   then a fresh hit in the npm packument cache (computed before the outage),
+#   so the stale reads use variants that were not computed yet: the
+#   abbreviated packument (twice, the second is a packument cache hit), the
+#   version document, the dist-tags listing and the Virtual.
+#
+# THE GATES
+#   (FIX)      served stale, each answers 200 with the cached document and
+#              carries `Warning: 110 - "Response is stale"` and an RFC 3339
+#              `X-AK-Stale-Since` between the prime and now: the abbreviated
+#              Remote packument computed from the stale body, the same request
+#              again (a packument cache hit), the Remote version document and
+#              dist-tags, and a Virtual's packument and version document over
+#              the Remote. RED on main: 200 without either marker.
+#   (CONTROL)  must hold on BOTH images: the cold packument fetch answers 200
+#              with neither marker.
+#
+# RATE_LIMIT_ENABLED=false: a dozen calls back to back.
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: the mock upstream is on a private subnet.
+COVERS="7399"
+PROFILES="storage.filesystem upstreams.mock-files"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
