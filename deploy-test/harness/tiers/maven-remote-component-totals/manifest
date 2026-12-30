@@ -1,0 +1,37 @@
+# DTF tier manifest: maven-remote-component-totals  (artifact-keeper#7349,
+# artifact-keeper-web#1327)
+# Profile-set: filesystem / single + the canned Maven upstream of the age-gate
+# tier (mock-maven, profile upstreams.mock-maven-agegate, its old
+# com.example.agegate:widget:1.0.0 only, no age gate configured) + a real
+# Maven client (client.maven).
+#
+# THE BUG (#7349, reported as web#1327): the grouped Artifacts view of a
+# Maven Remote (`GET /api/v1/repositories/{key}/artifacts?group_by=
+# maven_component`) built each component from its `packages` row, whose
+# `size_bytes` is the one file the version was indexed from and whose
+# `download_count` column nothing increments, so every version read one
+# file's size and `0 downloads` while the flat listing showed the real
+# per-file counts. A Virtual over the Remote dropped those versions entirely:
+# they have no `artifacts` rows, so its grouped pages came back short or
+# empty.
+#
+# THE GATES (a Remote over the mock, a Virtual with the Remote as its only
+# member; `mvn dependency:get` pulls widget:1.0.0, jar and POM with their
+# .sha1, through the Remote twice, the widget wiped from the local repository
+# in between):
+#   (FIX)     the Remote's grouped widget:1.0.0 has size_bytes equal to the
+#             sum of the flat listing's per-file sizes under its GAV directory
+#             and download_count equal to the sum of their download_count;
+#             the Virtual's grouped listing has the component with the same
+#             totals and files. RED on main: the Remote reports one file's
+#             size and 0 downloads, the Virtual lists no widget component.
+#   (CONTROL) both images: the flat listing holds the jar and the POM, the
+#             jar's size is the mock's jar length, and its download_count is
+#             at least the two pulls.
+#
+# RATE_LIMIT_ENABLED=false: admin login, setup, two Maven resolutions and a
+# few listing reads back to back.
+COVERS="7349"
+PROFILES="storage.filesystem upstreams.mock-maven-agegate client.maven"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
