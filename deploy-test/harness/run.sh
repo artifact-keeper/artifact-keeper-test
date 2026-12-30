@@ -679,6 +679,7 @@ case "$CMD" in
              oci-presign-remote-repair age-gate-451-status; do
              oci-presign-remote-repair quality-gate-flags; do
              oci-presign-remote-repair tree-virtual-members; do
+             oci-presign-remote-repair maven-virtual-anon-challenge; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;
