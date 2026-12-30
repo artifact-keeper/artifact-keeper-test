@@ -1,0 +1,16 @@
+# =============================================================================
+# profiles/storage.s3-multipart.yml: pass the S3 multipart part size and parts
+# in flight through to the backend
+# =============================================================================
+# Layered on top of storage.s3 (MinIO). The smallest streamed part and the
+# parts one upload sends at once (artifact-keeper#6795) are read from
+# S3_MULTIPART_PART_SIZE and S3_MULTIPART_MAX_IN_FLIGHT_PARTS at start-up. A
+# tier exports them from its manifest; unset or empty passes an empty string,
+# which the backend does not parse as a number and so treats as unset (5 MiB
+# parts, 4 in flight).
+# =============================================================================
+services:
+  backend:
+    environment:
+      S3_MULTIPART_PART_SIZE: ${S3_MULTIPART_PART_SIZE:-}
+      S3_MULTIPART_MAX_IN_FLIGHT_PARTS: ${S3_MULTIPART_MAX_IN_FLIGHT_PARTS:-}
