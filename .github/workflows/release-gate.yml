@@ -3465,8 +3465,8 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 75 legs plus dtf-advisory's 19 (artifact-keeper-test#856; recounted
-      # for the 1.13.7 tiers).
+      # 75 legs plus dtf-advisory's 20 (artifact-keeper-test#856; recounted
+      # for artifact-keeper#7398).
       max-parallel: 30
       matrix:
         include:
@@ -4804,6 +4804,12 @@ jobs:
           # registry.npmjs.org.
           - group: age-gate-451-status-7393
             tiers: age-gate-451-status
+          # Permission rules and the age gate config answer 400 to a JSON field
+          # they do not know instead of dropping it (artifact-keeper#7398, tier
+          # unknown-json-fields, filesystem only, under a minute). Advisory
+          # until the backend PR merges, then it moves to dtf-gate.
+          - group: unknown-json-fields-7398-pending
+            tiers: unknown-json-fields
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a

@@ -1,0 +1,30 @@
+# DTF tier manifest: unknown-json-fields (artifact-keeper#7398)
+# Profile-set: filesystem only, every step is an API call.
+#
+# THE BUG
+#   POST and PUT /api/v1/permissions and PUT /api/v1/repositories/{key}/age-gate
+#   answered 200 to a body with a field they do not know and dropped the field.
+#   A top-level "path_pattern" stored a grant on the whole repository, and
+#   "dry_run" left the age gate enforcing.
+#
+# THE PRIMITIVES
+#   A private generic Local repository with one artifact, a user U with no
+#   grant, and an npm Remote whose age gate is off. Nothing is fetched from
+#   the Remote's upstream.
+#
+# THE GATES
+#   (FIX)      creating a rule with "path_pattern" answers 400 naming the
+#              field, stores no rule, and U cannot read the artifact (main:
+#              200, U reads a path outside the pattern)
+#   (FIX)      updating a rule with "path_pattern" answers 400 and the rule
+#              keeps its actions (main: 200, the actions change)
+#   (FIX)      setting the age gate with "dry_run" answers 400 and the gate
+#              stays off (main: 200, the gate is on)
+#   (CONTROL)  must hold on BOTH images: the same bodies without the unknown
+#              field are accepted, and U then reads the artifact
+#
+# RATE_LIMIT_ENABLED=false: a few dozen calls back to back.
+COVERS="7398"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
