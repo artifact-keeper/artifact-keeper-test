@@ -102,7 +102,8 @@ def dep(n, r, e):
             "target": None, "kind": "normal", "registry": None, "explicit_name_in_toml": e}
 m = json.dumps({"name": "rdep", "vers": "1.0.0",
                 "deps": [dep("rbase", "=1.0.0", "renamed"), dep("plain", "^1", None)],
-                "features": {}, "authors": ["dtf"], "description": "d", "license": "MIT"}).encode()
+                "features": {}, "authors": ["dtf"], "description": "d", "license": "MIT",
+                "rust_version": "1.70.0"}).encode()
 c = open(sys.argv[1], "rb").read()
 open(sys.argv[2], "wb").write(struct.pack("<I", len(m)) + m + struct.pack("<I", len(c)) + c)
 PY
@@ -126,6 +127,14 @@ if jq -e '[.deps[] | select(.name == "renamed" and .package == "rbase" and .req 
 else
   fail "the renamed dependency is not {name:renamed, package:rbase}; pre-#5227 it was listed as name=rbase with explicit_name_in_toml" \
     "deps=$(jq -c '.deps' "$W/cargo.idx" 2>/dev/null | head -c 600)"
+fi
+
+begin_test "FIX #6790: cargo: the index line carries the crate's MSRV as rust_version"
+if jq -e '.rust_version == "1.70.0" and (has("rust-version") | not)' "$W/cargo.idx" >/dev/null 2>&1; then
+  pass
+else
+  fail "the index line has no rust_version 1.70.0, before #6790 it was written as rust-version, which Cargo ignores" \
+    "$(body "$W/cargo.idx" 600)"
 fi
 
 # =============================================================================
