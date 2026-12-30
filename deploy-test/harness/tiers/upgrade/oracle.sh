@@ -104,6 +104,40 @@ else
   end_suite; exit 1
 fi
 
+# A Maven jar published through the chunked API on the OLD image, plus the
+# maven-metadata.xml its publisher uploads (artifact-keeper#6974). Releases
+# before 1.12.0 stored no Maven coordinates for it, and the uploaded index hid
+# that. Since 1.13.7 the index is built from the coordinates, so the upgrade
+# has to fill them in.
+SD_CHUNK_REPO="mvn-chunk-${RUN_ID:-r}-$RANDOM"
+SD_CHUNK_GA="com/legacy/chunked"
+SD_CHUNK_JAR="${SD_CHUNK_GA}/1.0/chunked-1.0.jar"
+seed_chunked_maven() { # TOKEN -> 0 when the jar and its index are readable on the OLD image
+  local tok="$1" f size sum sess
+  f="$(mktemp)"; printf 'CHUNKED-JAR-%s' "$SD_CHUNK_REPO" > "$f"
+  size="$(wc -c < "$f" | tr -d '[:space:]')"; sum="$(sha256sum "$f" | cut -d' ' -f1)"
+  curl -s -o /dev/null -X POST "$BASE_URL/api/v1/repositories" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' \
+    -d "{\"key\":\"$SD_CHUNK_REPO\",\"name\":\"$SD_CHUNK_REPO\",\"format\":\"maven\",\"repo_type\":\"local\"}" || true
+  sess="$(curl -s -X POST "$BASE_URL/api/v1/uploads" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' \
+    -d "{\"repository_key\":\"$SD_CHUNK_REPO\",\"artifact_path\":\"$SD_CHUNK_JAR\",\"total_size\":$size,\"checksum_sha256\":\"$sum\",\"chunk_size\":1048576}" \
+    | jq -r '.session_id // .id // empty' 2>/dev/null || true)"
+  curl -s -o /dev/null -X PATCH "$BASE_URL/api/v1/uploads/$sess" -H "Authorization: Bearer $tok" \
+    -H 'Content-Type: application/octet-stream' -H "Content-Range: bytes 0-$((size-1))/$size" --data-binary "@$f" || true
+  curl -s -o /dev/null -X PUT "$BASE_URL/api/v1/uploads/$sess/complete" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' || true
+  rm -f "$f"
+  seed_put "$BASE_URL" "/maven/$SD_CHUNK_REPO/$SD_CHUNK_GA/maven-metadata.xml" "$tok" \
+    "<metadata><groupId>com.legacy</groupId><artifactId>chunked</artifactId><versioning><release>1.0</release><versions><version>1.0</version></versions></versioning></metadata>" text/xml >/dev/null || true
+  [ "$(get_code "/maven/$SD_CHUNK_REPO/$SD_CHUNK_JAR" "$tok")" = "200" ] \
+    && get_body "/maven/$SD_CHUNK_REPO/$SD_CHUNK_GA/maven-metadata.xml" "$tok" | grep -q '<version>1.0</version>'
+}
+begin_test "PHASE1: a chunked Maven upload and its index are readable on OLD ${OLD_IMAGE}"
+if seed_chunked_maven "$TOK_OLD"; then
+  pass
+else
+  fail "could not plant the chunked Maven fixture on the OLD image; the #6974 check below would prove nothing"
+  end_suite; exit 1
+fi
+
 # --- PHASE 2: swap backend to the candidate (same volumes), let migrations run --
 echo "== PHASE 2: swap backend -> candidate ${CAND_IMAGE} (same volumes) =="
 BACKEND_IMAGE="$CAND_IMAGE" compose up -d backend >/dev/null 2>&1
@@ -131,6 +165,15 @@ ATTR="$(docker exec "$DB_CONTAINER" psql -U registry -d artifact_registry -tAc \
   "SELECT count(*) FROM maven_flat_object_owner o JOIN repositories r ON r.id=o.repository_id
    WHERE o.storage_key='maven/$SD_VP/$SD_JARASC' AND r.key='$SD_MVB';" 2>/dev/null | tr -d '[:space:]' || true)"
 echo "   DB: attribution rows for maven/$SD_VP/$SD_JARASC owned by $SD_MVB = ${ATTR:-0 (no attribution table / not attributed)}"
+
+begin_test "FIX #6974: a Maven version uploaded in chunks by the OLD release is still in maven-metadata.xml after the upgrade"
+CHUNK_IDX="$(get_body "/maven/$SD_CHUNK_REPO/$SD_CHUNK_GA/maven-metadata.xml" "$TOK" || true)"
+CHUNK_JAR="$(get_code "/maven/$SD_CHUNK_REPO/$SD_CHUNK_JAR" "$TOK")"
+if [ "$CHUNK_JAR" = "200" ] && grep -q '<version>1.0</version>' <<<"$CHUNK_IDX"; then
+  pass
+else
+  fail "the jar answers HTTP ${CHUNK_JAR}, but the index no longer lists its version: the upgrade left the row without its Maven coordinates" "${CHUNK_IDX:0:400}"
+fi
 
 # (a) NO #2574 REGRESSION: the owner can read the row-less legacy signature
 #     sidecar after the upgrade. FIXED restores it (200); an over-restrictive

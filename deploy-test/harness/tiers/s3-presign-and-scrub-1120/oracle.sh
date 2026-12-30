@@ -194,6 +194,7 @@ scrub "$(jq -nc --arg r "$NOPE" '{repair:false,repository:$r}')" >/dev/null
 c="$(code)"
 note "scrub {repository:${NOPE}} -> ${c}"
 [ "$c" = "404" ] || fail_g "unknown repository key answered ${c}, expected 404"
+sleep 1 # the closing row is written after the answer
 rows="$(audit_rows STORAGE_SCRUB_RUN | jq -c --arg r "$NOPE" 'select((.details.params.repository // .details.repository // "") == $r)' 2>/dev/null)"
 phases="$(echo "$rows" | jq -r '.details.phase // "none"' 2>/dev/null | sort | tr '\n' ' ')"
 note "STORAGE_SCRUB_RUN rows naming ${NOPE}: phases [ ${phases}]"

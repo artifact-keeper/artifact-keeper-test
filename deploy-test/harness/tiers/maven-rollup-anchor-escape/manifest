@@ -21,12 +21,12 @@
 # (artifact-keeper#7576); keys stored earlier stay, so the oracle then renames
 # plain fixtures to the key an older release stored.
 #
-# The loss is SILENT. The Maven read path SYNTHESISES a substitute
-# `maven-metadata.xml` when the stored document is gone, so `GET` keeps
-# answering 200 and the client sees a well-formed document — with the wrong
-# `lastUpdated`, the wrong version list, no marker comment and a
-# different checksum. Every gate below therefore asserts the SERVED/STORED
-# BYTES are identical to what was published, never merely that a 200 came back.
+# The loss is SILENT. A GET of `maven-metadata.xml` keeps answering 200 with a
+# document built from the artifact rows (always since 1.13.7,
+# artifact-keeper#7551; before that whenever the stored one was gone), with the
+# wrong `lastUpdated`, the wrong version list, no marker comment and a
+# different checksum. Every gate below therefore asserts the STORED BYTES are
+# identical to what was published, never merely that a 200 came back.
 #
 # TWO CALL SITES, and the tier covers both:
 #   1. the storage-GC sweep's guard 3

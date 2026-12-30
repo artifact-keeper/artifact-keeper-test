@@ -178,7 +178,7 @@ begin_test "#4518: the REGISTRY refuses the token minted for the Remote's creden
 M="$(pull "$R_MAN" "$I_MAN" "${WORK}/m.json")"; MC="$(oci_code "${WORK}/m.json")"
 MH="$(pull_head "$R_MAN" "$I_MAN")"
 for _ in 1 2 3; do pull "$R_MAN" "$I_MAN" /dev/null >/dev/null; done
-MW="$(count_log "upstream OCI registry rejected the proxy's authentication on a manifest request" "$I_MAN")"
+MW="$(count_log "upstream OCI registry rejected the proxy's authentication on a" "$I_MAN")"
 MAN_AUTH="$(mock_log | jq --arg s "repository:${I_MAN}:pull" '[.[] | select(.kind=="token" and .scope==$s and .auth)] | length' 2>/dev/null)"
 if [ "$M" = "502" ] && [ "$MC" = "DENIED" ] && [ "$MH" = "502" ] && [ "$MW" = "1" ] && [ "${MAN_AUTH:-0}" -ge 1 ] 2>/dev/null; then pass; else
   fail "registry refusal after a credentialed token exchange: GET=${M}/${MC:-none} HEAD=${MH} (want 502 DENIED, 502); security warnings naming ${I_MAN} across 5 pulls=${MW} (want exactly 1: sampled once a minute per Remote); credentialed token requests=${MAN_AUTH}. Pre-#4518 this answered 404 MANIFEST_UNKNOWN" \
@@ -187,7 +187,7 @@ fi
 
 begin_test "#4518: a plain-Basic registry rejects the Remote's credentials -> GET 502 DENIED"
 B="$(pull "$R_BASIC" "$I_BASIC" "${WORK}/b.json")"; BC="$(oci_code "${WORK}/b.json")"
-BW="$(count_log "upstream OCI registry rejected the proxy's authentication on a manifest request" "$I_BASIC")"
+BW="$(count_log "upstream OCI registry rejected the proxy's authentication on a" "$I_BASIC")"
 if [ "$B" = "502" ] && [ "$BC" = "DENIED" ] && [ "${BW:-0}" -ge 1 ] 2>/dev/null; then pass; else
   fail "Basic refusal of sent credentials: GET=${B}/${BC:-none} (want 502 DENIED), security warnings naming ${I_BASIC}=${BW} (want >=1)" \
     "body=$(head -c 200 "${WORK}/b.json")"

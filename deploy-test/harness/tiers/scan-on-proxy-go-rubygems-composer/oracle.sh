@@ -14,7 +14,8 @@
 #   * Go and Composer: the archive must be the requested module / package
 #     (zip entries under `{module}@{version}/` and a matching `go.mod`; a
 #     `composer.json` naming the package), and is then graded on its
-#     contents (the go.mod requirements, a bundled composer.lock).
+#     contents (a bundled composer.lock). Since 1.13.7 the go.mod
+#     requirements of a module are not graded (artifact-keeper#7574).
 #
 # run.sh has stood up `storage.filesystem upstreams.mock-scan-formats` and
 # exported BASE_URL, ADMIN_PASS, RUN_ID, DTF_SLOT, TRIVY_PORT (the mock's
@@ -22,8 +23,8 @@
 # image's bundled Grype and its pre-seeded DB; nothing leaves the host.
 #
 # Fixtures (scan-on-proxy-maven-nuget/fixtures/mock_scan_upstream.py):
-#   Go        example.com/dtfscan/vulnmod v1.0.0 (requires golang.org/x/text
-#             v0.3.0), cleanmod v1.0.0, liarmod v2.0.0 (entries are @v1.0.0/)
+#   Go        golang.org/x/text v0.3.0, example.com/dtfscan/vulnmod v1.0.0
+#             (only requires that), cleanmod v1.0.0, liarmod v2.0.0 (entries are @v1.0.0/)
 #   RubyGems  rack 2.0.7, dtf-scanclean 1.0.0, dtf-scanliar 2.0.0 (gemspec
 #             says 1.0.0)
 #   Composer  dtf/vulnpkg (bundled composer.lock with guzzlehttp/guzzle
@@ -86,7 +87,8 @@ GO_CRED="sopa-gocred-${SUF}" # Go Remote WITH upstream credentials, upstream ans
 GO_A403="sopa-goa403-${SUF}" # Go Remote, anonymous, upstream answers 403 (control, #6214)
 GO_CV="sopa-gocv-${SUF}"    # Go Virtual over GO_CRED (#6214)
 
-GO_VULN="example.com/dtfscan/vulnmod/@v/v1.0.0.zip"
+GO_VULN="golang.org/x/text/@v/v0.3.0.zip"
+GO_REQ="example.com/dtfscan/vulnmod/@v/v1.0.0.zip"   # only requires golang.org/x/text v0.3.0
 GO_CLEAN="example.com/dtfscan/cleanmod/@v/v1.0.0.zip"
 GO_LIAR="example.com/dtfscan/liarmod/@v/v2.0.0.zip"
 GO_MOD="example.com/dtfscan/vulnmod/@v/v1.0.0.mod"
@@ -214,11 +216,20 @@ fi
 # ---------------------------------------------------------------------------
 # #4103 Go
 # ---------------------------------------------------------------------------
-begin_test "FIX #4103: fail_closed pull of a module zip requiring golang.org/x/text v0.3.0 is 403 scan_blocked"
+begin_test "FIX #4103: fail_closed pull of the golang.org/x/text v0.3.0 module zip is 403 scan_blocked"
 pull "${G}/${GO}/${GO_VULN}"
 d=$(golden_sha "goproxy/${GO_VULN}")
-if [ "$ST" = "403" ] && [ "$(body_err)" = "scan_blocked" ] && [ "$(body_file)" = "v1.0.0.zip" ] \
+if [ "$ST" = "403" ] && [ "$(body_err)" = "scan_blocked" ] && [ "$(body_file)" = "v0.3.0.zip" ] \
    && [ "$(verdict_of "$d")" = "vulnerable" ]; then
+  pass
+else
+  fail "status=${ST} scan='${SCAN}' body=$(snippet) verdict='$(verdict_of "$d")'"
+fi
+
+begin_test "FIX #7574: a module zip that only requires golang.org/x/text v0.3.0 is 200 clean under fail_closed"
+pull "${G}/${GO}/${GO_REQ}"
+d=$(golden_sha "goproxy/${GO_REQ}")
+if [ "$ST/$SCAN" = "200/clean" ] && [ "$BSHA" = "$d" ] && [ "$(verdict_of "$d")" = "clean" ]; then
   pass
 else
   fail "status=${ST} scan='${SCAN}' body=$(snippet) verdict='$(verdict_of "$d")'"

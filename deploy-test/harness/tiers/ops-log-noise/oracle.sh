@@ -146,7 +146,8 @@ sleep 2
 LOG_OCI="$(backend_log "$CTR_A" "$T1")"
 warn_for() { printf '%s\n' "$LOG_OCI" | grep 'WARN' | grep 'Proxy fetch failed' | count_lines "$1"; }
 W401="$(warn_for 'deny401')"; W403="$(warn_for 'deny403')"; W400="$(warn_for 'bad400')"
-INFO_REFUSED="$(printf '%s\n' "$LOG_OCI" | grep 'INFO' | count_lines 'refused an anonymous manifest request')"
+# 1.13.7 dropped the word "manifest": the line covers blob requests too (artifact-keeper#7539).
+INFO_REFUSED="$(printf '%s\n' "$LOG_OCI" | grep 'INFO' | grep -cE 'refused an anonymous (manifest )?request' || true)"
 U401="$(mock_count "/v2/deny401/manifests/v1")"; U403="$(mock_count "/v2/deny403/manifests/v1")"
 EV_OCI="deny401: ${RESULTS[deny401]}(upstream ${U401}, WARN ${W401}); deny403: ${RESULTS[deny403]}(upstream ${U403}, WARN ${W403}); bad400: ${RESULTS[bad400]}(WARN ${W400}); INFO refusals ${INFO_REFUSED}; okimg ${OK_CODE}"
 echo "  ${EV_OCI}" >&2
