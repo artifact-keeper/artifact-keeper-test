@@ -1,0 +1,40 @@
+# DTF tier manifest: npm-deprecate
+#   artifact-keeper#6365: `npm deprecate <pkg>@<ver> "msg"` against a hosted
+#   npm repository answered 400 "Missing '_attachments' in payload". npm PUTs
+#   the whole packument back to /<pkg> with no attachments, and the publish
+#   handler wanted a tarball on every PUT. The fix takes an attachment-less PUT
+#   as a metadata update when every version it names is published, stores the
+#   version's `deprecated` message (an empty message clears it) and leaves the
+#   rest of the published metadata alone.
+#
+# Profile-set: filesystem / single + the real npm CLI client (client.npm). A
+# Virtual over the hosted repository (its deployment target) and a second
+# hosted member checks the served message after the Virtual has cached the
+# packument.
+#
+# THE GATES (RED on upstream main before the fix, GREEN with it)
+#   (CONTROL) real npm publishes 1.0.0 and 1.1.0 of an unscoped package and
+#             1.0.0 of a scoped one, none deprecated.
+#   (FIX #6365) real `npm deprecate pkg@1.0.0 "<msg>"` exits 0 and the full and
+#             abbreviated packuments carry the message on 1.0.0 only. RED: E400.
+#   (FIX #6365) the Virtual serves the message in both documents.
+#   (FIX #6365) real `npm install pkg@1.0.0` warns with the message.
+#   (FIX #6365) real `npm deprecate @scope/pkg@1.0.0 "<msg>"` on the scoped
+#             package.
+#   (FIX #6365) `npm deprecate pkg@1.0.0 ""` clears it on the hosted repository
+#             and through the Virtual.
+#   (FIX #6365) `npm deprecate pkg@1.1.0 "<msg>"` through the Virtual, whose
+#             merged packument also lists 0.9.0 from a second hosted member:
+#             1.1.0 is deprecated, the second member's 0.9.0 is untouched.
+#   (CONTROL) an attachment-less PUT naming an unpublished version answers 400
+#             and changes nothing.
+#
+# Red: upstream main before the backend PR. Advisory in dtf-advisory's
+# npm-deprecate-6365-pending until the backend PR merges, then dtf-gate.
+#
+# Wall clock: under a minute.
+# RATE_LIMIT_ENABLED=false: npm client calls and packument reads back to back.
+COVERS="6365"
+PROFILES="storage.filesystem client.npm"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
