@@ -1,0 +1,60 @@
+# =============================================================================
+# profiles/upstreams.mock-agepolicy-listings.yml: upstreams=mock-agepolicy-listings
+# overlay (NuGet and Terraform Package Age Policy listings, artifact-keeper#7232)
+# =============================================================================
+# One canned upstream (`mock-agepolicy`) speaking NuGet V3 and the Terraform
+# registry protocol, every listing dated now and each package file or provider
+# archive dated with its own upload time (an old 1.0.0, a 2.0.0 an hour old).
+# See harness/tiers/nuget-terraform-age-policy-listing/fixtures/mock_agepolicy_listings.py.
+#
+# Same escape-hatch discipline as upstreams.mockpypi-hold.yml, scoped to the
+# mock's one address: the create-time upstream-URL check, the proxy fetches and
+# the Terraform `download_url` check all reach it.
+#
+# Required vars (run.sh exports them): DTF_SLOT, DTF_DIR.
+# =============================================================================
+services:
+  mock-agepolicy:
+    image: python:3.12-slim
+    container_name: ak-dtf${DTF_SLOT}-mock-agepolicy
+    command: ["python3", "-I", "/app/mock_agepolicy_listings.py"]
+    environment:
+      MOCK_PORT: "80"
+      MOCK_HOST: "mock-agepolicy"
+    # The bind-mounted fixture is unreadable to the container on an
+    # SELinux-enforcing host without this (the process exits on open).
+    security_opt:
+      - label=disable
+    volumes:
+      - "${DTF_DIR}/harness/tiers/nuget-terraform-age-policy-listing/fixtures/mock_agepolicy_listings.py:/app/mock_agepolicy_listings.py:ro"
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "python3 -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1/__readyz',timeout=2).read()==b'ok' else 1)\""
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    networks:
+      mockagepolicy:
+        ipv4_address: 172.16.${DTF_SLOT}.94
+
+  backend:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-agepolicy:
+        condition: service_healthy
+    environment:
+      UPSTREAM_ALLOW_PRIVATE_IPS: "true"
+      AK_SSRF_ALLOW_PRIVATE_CIDRS: 172.16.${DTF_SLOT}.94/32
+    networks:
+      dtf: {}
+      mockagepolicy: {}
+
+networks:
+  mockagepolicy:
+    name: ak-dtf${DTF_SLOT}-mockagepolicy
+    ipam:
+      config:
+        - subnet: 172.16.${DTF_SLOT}.0/24
