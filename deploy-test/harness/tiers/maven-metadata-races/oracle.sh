@@ -103,7 +103,7 @@ curl -s -X POST "$BASE/api/v1/repositories" -H "Authorization: Bearer $TOK" -H '
   -d "{\"key\":\"$REPO\",\"name\":\"$REPO\",\"format\":\"maven\",\"repo_type\":\"local\"}" >/dev/null
 
 # --- FIX MD1 --------------------------------------------------------------
-begin_test "FIX MD1: a deploy that read the index before a delete does not list the deleted version again (#6974)"
+begin_test "FIX #6974 MD1: a deploy that read the index before a delete does not list the deleted version again (#6974)"
 md1(){
   deploy a1 1.0.0 && deploy a1 2.0.0 || return 1
   mput "$GPATH/a1/maven-metadata.xml" "$(client_index a1 2.0.0 1.0.0)" >/dev/null
@@ -117,7 +117,7 @@ md1(){
 if out=$(md1); then pass; else fail "$out"; fi
 
 # --- FIX range through a real client ------------------------------------------
-begin_test "FIX MD1 real client: mvn resolves [1.0.0,3.0.0) to 1.0.0, not the deleted 2.0.0 (#6974)"
+begin_test "FIX #6974 MD1 real client: mvn resolves [1.0.0,3.0.0) to 1.0.0, not the deleted 2.0.0 (#6974)"
 if ! out=$(mvn_settings); then
   fail "settings: $out"
 elif out=$(cexec "rm -rf $WS/m2/io && mvn -B -q --settings $WS/settings.xml dependency:get -DremoteRepositories=dtf::default::$INT_URL '-Dartifact=$GID:a1:[1.0.0,3.0.0)' && ls $WS/m2/io/dtf/race$SUF/a1/"); then
@@ -127,7 +127,7 @@ else
 fi
 
 # --- FIX MD2 --------------------------------------------------------------
-begin_test "FIX MD2: two deploys that read the same index keep both versions listed (#6974)"
+begin_test "FIX #6974 MD2: two deploys that read the same index keep both versions listed (#6974)"
 md2(){
   deploy a2 1.0.0 || return 1
   mput "$GPATH/a2/maven-metadata.xml" "$(client_index a2 1.0.0)" >/dev/null
@@ -150,7 +150,7 @@ else
 fi
 
 # --- FIX real parallel deploys and a delete ------------------------------------
-begin_test "FIX real clients: five parallel mvn deploys and a delete leave exactly the stored versions listed (#6974)"
+begin_test "FIX #6974 real clients: five parallel mvn deploys and a delete leave exactly the stored versions listed (#6974)"
 par(){
   local cmds="" v
   for v in 2.0.0 3.0.0 4.0.0 5.0.0 6.0.0; do cmds="$cmds ( $(mvn_deploy_cmd a3 $v) > $WS/deploy-$v.log 2>&1 || echo FAILED $v ) &"; done

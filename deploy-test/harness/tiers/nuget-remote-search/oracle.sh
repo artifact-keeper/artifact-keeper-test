@@ -131,6 +131,7 @@ else
 fi
 
 # FIX #7483: the legacy resource omits SemVer 2 and the 3.6.0 index is gzip.
+begin_test "FIX #7483: a SemVer 2 registration behind a gzip index is served"
 registration="/nuget/$REPO/v3/registration/semver2.only/index.json"
 if curl -fsS --max-time 60 "$BASE$registration" | jq -e --arg path "$registration" '
   (."@id" | endswith($path)) and

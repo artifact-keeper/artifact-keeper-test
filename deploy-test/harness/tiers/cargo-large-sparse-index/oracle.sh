@@ -111,7 +111,7 @@ fi
 # =============================================================================
 # #6621: the index file past 8 MiB is served whole
 # =============================================================================
-begin_test "#6621: a Remote serves a ${index_bytes}-byte sparse-index file whole, cold and cached (was 502)"
+begin_test "FIX #6621: a Remote serves a ${index_bytes}-byte sparse-index file whole, cold and cached (was 502)"
 st1="$(fetch r_cold "${R}/${IDX}")"
 st2="$(fetch r_warm "${R}/${IDX}")"
 if [ "$st1" = "200" ] && [ "$(sha_of r_cold)" = "$INDEX_SHA" ] \
@@ -122,7 +122,7 @@ else
     "cold HTTP ${st1} sha $(sha_of r_cold): $(body_text r_cold); cached HTTP ${st2} sha $(sha_of r_warm): $(body_text r_warm)"
 fi
 
-begin_test "#6621: a Virtual over two Remotes serves every release of the file (was 503)"
+begin_test "FIX #6621: a Virtual over two Remotes serves every release of the file (was 503)"
 st1="$(fetch v_cold "${V}/${IDX}")"
 n1="$(versions v_cold)"
 st2="$(fetch v_warm "${V}/${IDX}")"
@@ -151,7 +151,7 @@ else
     "HTTP ${st1}, ${st2}, sha $(sha_of good2), upstream GETs ${h:-?} (want 1)"
 fi
 
-begin_test "#6621: a crate whose index cksum names other bytes is not cached (was cached unverified)"
+begin_test "FIX #6621: a crate whose index cksum names other bytes is not cached (was cached unverified)"
 st1="$(fetch bad1 "${D}/${BAD}")"
 st2="$(fetch bad2 "${D}/${BAD}")"
 h="$(hits "/${BAD}")"

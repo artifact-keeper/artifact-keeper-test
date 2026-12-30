@@ -3465,24 +3465,8 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 71 legs plus dtf-advisory's 17 (artifact-keeper-test#856; recounted
-      # for artifact-keeper#6975).
-      # for artifact-keeper#6974).
-      # for artifact-keeper#7510).
-      # for artifact-keeper#7400).
-      # for artifact-keeper#7403).
-      # for artifact-keeper#7521).
-      # for artifact-keeper#7437).
-      # for artifact-keeper#7401).
-      # for artifact-keeper#7409).
-      # for artifact-keeper#7399).
-      # for artifact-keeper#7393).
-      # for artifact-keeper#7411).
-      # 71 legs plus the advisory matrix (artifact-keeper-test#856).
-      # for artifact-keeper#7274).
-      # for artifact-keeper#6506).
-      # for artifact-keeper#6870).
-      # for artifact-keeper#7217).
+      # 75 legs plus dtf-advisory's 19 (artifact-keeper-test#856; recounted
+      # for the 1.13.7 tiers).
       max-parallel: 30
       matrix:
         include:
@@ -4382,6 +4366,79 @@ jobs:
           # Maven PUT progress, stall and size checks (artifact-keeper#7438).
           - group: fixes-1.13.0-contrib-formats
             tiers: conda-migration-subdir-path vscode-hosted-gallery-flags conan-search-reference debian-virtual-local-index migration-helm-oci maven-upload-timeout
+          # 1.13.7 tiers, seconds to two minutes each. 1.13.0
+          # (artifact-keeper#6621): a Cargo sparse-index file past 8 MiB is
+          # served whole by a Remote and a two-member Virtual, and the .crate
+          # cksum lookup still reads it, so a crate whose bytes disagree with
+          # the index is not cached. Filesystem only, under a minute. Keep
+          # NuGet registration pages and package links distinct when feed
+          # bases overlap. An npm packument served under the stale-if-error
+          # grace carries Warning: 110 and X-AK-Stale-Since on a Remote and
+          # through a Virtual (artifact-keeper#7399, tier
+          # npm-packument-stale-markers, filesystem + mock-files, under a
+          # minute). An npm Virtual with an age-gated member serves its
+          # packument from the computed-packument cache and still lists
+          # exactly what the gate releases (artifact-keeper#7400, tier
+          # npm-gated-packument-cache, filesystem + mock-files, about two
+          # minutes). Hosted Go publishes are checked as module files, @latest
+          # and @v/list follow semver (artifact-keeper#7409, tier
+          # go-hosted-zip-latest-order, filesystem, no egress, a few seconds).
+          - group: registry-1.13.7
+            tiers: cargo-large-sparse-index nuget-remote-search nuget-registration-prefixes npm-packument-stale-markers npm-gated-packument-cache go-hosted-zip-latest-order
+          # 1.13.7 tiers, seconds to two minutes each. Count a warm Maven JAR
+          # read once regardless of the optional checksum. An anonymous
+          # request to a public Maven Virtual whose only member is private
+          # gets a 401 with a Basic challenge (Bearer only for a browser), so
+          # a real mvn with credentials resolves through it
+          # (artifact-keeper#6593 and #6494, PR #6506, tier
+          # maven-virtual-anon-challenge, filesystem + client.maven, about 1
+          # min). A dnf client holding an older repomd.xml still gets the
+          # documents it names after a rebuild, precomputed and on request
+          # (artifact-keeper#6975, tier rpm-repodata-content-hrefs, filesystem
+          # + client.dnf, about a minute).
+          - group: maven-rpm-1.13.7
+            tiers: maven-checksum-cache-metrics maven-virtual-anon-challenge rpm-repodata-content-hrefs
+          # 1.13.7 tiers, seconds to two minutes each. A cold Range GET on a
+          # Remote OCI blob is asked of upstream as a Range and a background
+          # fill caches the whole layer once (artifact-keeper#6870, tier
+          # oci-remote-cold-range, filesystem, about 30 s). An OCI Remote
+          # answers an upstream 429 with 429 and the upstream's Retry-After,
+          # and a blob refused with credentials with 502 DENIED, never a
+          # *_UNKNOWN (artifact-keeper#7437, tier oci-remote-upstream-failure,
+          # filesystem + mock OCI registry, under a minute). A Virtual's tree
+          # and tree content read its members, so the package Files tab of a
+          # Virtual is no longer empty, and a private member stays hidden from
+          # an anonymous caller (artifact-keeper#7274, tier
+          # tree-virtual-members, filesystem only, seconds). Deleting a
+          # repository removes the permission rules that target it, GET
+          # /api/v1/permissions stops listing them once the delete job is done
+          # (artifact-keeper#7217), and a rule write for a missing target
+          # answers 400 (artifact-keeper#7228). Tier
+          # repo-delete-permission-rules, filesystem, about 10 s. A
+          # repository's signing config unbinds its key with "signing_key_id":
+          # null, and deleting a repository whose key another repository's
+          # config uses answers 409 instead of a delete job that fails
+          # (artifact-keeper#7521 and #7522, tier signing-config-unbind,
+          # filesystem only, under a minute).
+          - group: oci-virtual-1.13.7
+            tiers: oci-remote-cold-range oci-remote-upstream-failure tree-virtual-members repo-delete-permission-rules signing-config-unbind
+          # 1.13.7 tiers, seconds to two minutes each. A Remote with
+          # scan_on_proxy logs no "cached UNSCANNED" warning for an npm
+          # tarball the gate scans after commit (fail_open, record_only) or
+          # for an npm packument (artifact-keeper#7401, tier
+          # proxy-scan-gap-warning, filesystem + mock-files, under a minute).
+          # A promoted copy with no scan verdict to carry is scanned in a
+          # target that scans uploads and served once scanned, instead of
+          # refused for good by its block_unscanned policy
+          # (artifact-keeper#7403, tier promotion-uncarried-copy-scanned,
+          # filesystem, bundled Grype, about a minute). A quality gate with
+          # enforce_on_promotion off lets a promotion through, suppressed
+          # issues leave the health row and the gate, and max_high_issues /
+          # max_medium_issues count their own severity (artifact-keeper#7411,
+          # tier quality-gate-flags, filesystem, a few seconds). A promoted
+          # version is listed in the package catalog (artifact-keeper#7002).
+          - group: scan-promotion-1.13.7
+            tiers: proxy-scan-gap-warning promotion-uncarried-copy-scanned quality-gate-flags promotion-package-catalog
           # 1.13.0 (artifact-keeper#4184, fixtures #4187): POST
           # /api/v1/conda/{repo}/warm fills a Remote's proxy cache from an
           # ingested 1k lockfile (deploy-test/fixtures/conda/gen-channel.sh,
@@ -4666,10 +4723,6 @@ jobs:
             tiers: signing age-gate-repo-admin
           - group: clients-1.11.0
             tiers: debian-flat-remote conan-protocol-1-11 native-client-modules-and-lfs
-          # Keep NuGet registration pages and package links distinct when feed bases overlap.
-          # Advisory until artifact-keeper#7086 merges (issue #7041).
-          - group: nuget-registration-prefixes-7041-pending
-            tiers: nuget-registration-prefixes
           - group: scanner-server
             tiers: trivy-server-mode
           # 1.12.0 backfill (artifact-keeper-test#767): an image scan lost to
@@ -4731,127 +4784,26 @@ jobs:
           # dtf-gate's fixes-1.13.0-robustness.
           - group: lifecycle-1.13.0-lc3-pending
             tiers: lifecycle-oci-held-child gradle-delete-stored-metadata
-          # A dnf client holding an older repomd.xml still gets the documents
-          # it names after a rebuild, precomputed and on request
-          # (artifact-keeper#6975, tier rpm-repodata-content-hrefs, filesystem
-          # + client.dnf, about a minute). Advisory until the backend PR
-          # merges, then it moves to dtf-gate.
-          - group: rpm-repodata-content-hrefs-6975-pending
-            tiers: rpm-repodata-content-hrefs
           # A Maven deploy that overlaps a delete or another deploy leaves
           # maven-metadata.xml listing exactly the stored versions, with real
           # mvn deploys in parallel (artifact-keeper#6974, tier
           # maven-metadata-races, filesystem plus client.maven, about a
-          # minute). Advisory until the backend PR merges, then dtf-gate.
-          - group: maven-metadata-races-6974-pending
+          # minute). Advisory: it resolves from Maven Central.
+          - group: maven-metadata-races-6974
             tiers: maven-metadata-races
           # A stop closes connections that have sent nothing or half a request
           # head instead of waiting out HTTP_HEADER_READ_TIMEOUT_SECS, and a
           # request in flight still finishes (artifact-keeper#7510, tier
           # shutdown-waiting-connections, filesystem only, under a minute).
-          # Advisory until the backend PR merges, then it moves to dtf-gate.
-          - group: shutdown-waiting-connections-7510-pending
+          # Advisory: its timing is tight on a busy runner.
+          - group: shutdown-waiting-connections-7510
             tiers: shutdown-waiting-connections
-          # An npm Virtual with an age-gated member serves its packument from
-          # the computed-packument cache and still lists exactly what the gate
-          # releases (artifact-keeper#7400, tier npm-gated-packument-cache,
-          # filesystem + mock-files, about two minutes). Advisory until the
-          # backend PR merges, then it moves to dtf-gate.
-          - group: npm-gated-packument-cache-7400-pending
-            tiers: npm-gated-packument-cache
-          # A promoted copy with no scan verdict to carry is scanned in a
-          # target that scans uploads and served once scanned, instead of
-          # refused for good by its block_unscanned policy
-          # (artifact-keeper#7403, tier promotion-uncarried-copy-scanned,
-          # filesystem, bundled Grype, about a minute). Advisory until the
-          # backend PR merges, then it moves to dtf-gate.
-          - group: promotion-uncarried-copy-scanned-7403-pending
-            tiers: promotion-uncarried-copy-scanned
-          # A repository's signing config unbinds its key with
-          # "signing_key_id": null, and deleting a repository whose key another
-          # repository's config uses answers 409 instead of a delete job that
-          # fails (artifact-keeper#7521 and #7522, tier signing-config-unbind,
-          # filesystem only, under a minute). Advisory until the backend PR
-          # merges, then it moves to dtf-gate.
-          - group: signing-config-unbind-7521-pending
-            tiers: signing-config-unbind
-          # An OCI Remote answers an upstream 429 with 429 and the upstream's
-          # Retry-After, and a blob refused with credentials with 502 DENIED,
-          # never a *_UNKNOWN (artifact-keeper#7437, tier
-          # oci-remote-upstream-failure, filesystem + mock OCI registry, under
-          # a minute). Advisory until the backend PR merges, then it moves to
-          # dtf-gate.
-          - group: oci-remote-upstream-failure-7437-pending
-            tiers: oci-remote-upstream-failure
-          # A Remote with scan_on_proxy logs no "cached UNSCANNED" warning for
-          # an npm tarball the gate scans after commit (fail_open,
-          # record_only) or for an npm packument (artifact-keeper#7401, tier
-          # proxy-scan-gap-warning, filesystem + mock-files, under a minute).
-          # Advisory until the backend PR merges, then it moves to dtf-gate.
-          - group: proxy-scan-gap-warning-7401-pending
-            tiers: proxy-scan-gap-warning
-          # Hosted Go publishes are checked as module files, @latest and
-          # @v/list follow semver (artifact-keeper#7409, tier
-          # go-hosted-zip-latest-order, filesystem, no egress, a few seconds).
-          # Advisory until the backend PR merges, then it moves to dtf-gate.
-          - group: go-hosted-zip-latest-order-7409-pending
-            tiers: go-hosted-zip-latest-order
-          # An npm packument served under the stale-if-error grace carries
-          # Warning: 110 and X-AK-Stale-Since on a Remote and through a
-          # Virtual (artifact-keeper#7399, tier npm-packument-stale-markers,
-          # filesystem + mock-files, under a minute). Advisory until the
-          # backend PR merges, then it moves to dtf-gate.
-          - group: npm-packument-stale-markers-7399-pending
-            tiers: npm-packument-stale-markers
-          # The age gate's 451 says whether the review is pending or
-          # rejected (artifact-keeper#7393, tier age-gate-451-status,
-          # filesystem, npm Remote to registry.npmjs.org, a few seconds).
-          # Advisory until the backend PR merges, then it moves to dtf-gate.
-          - group: age-gate-451-status-7393-pending
+          # The age gate's 451 says whether the review is pending or rejected
+          # (artifact-keeper#7393, tier age-gate-451-status, filesystem, npm
+          # Remote to registry.npmjs.org, a few seconds). Advisory: it reads
+          # registry.npmjs.org.
+          - group: age-gate-451-status-7393
             tiers: age-gate-451-status
-          # A quality gate with enforce_on_promotion off lets a promotion
-          # through, suppressed issues leave the health row and the gate, and
-          # max_high_issues / max_medium_issues count their own severity
-          # (artifact-keeper#7411, tier quality-gate-flags, filesystem, a few
-          # seconds). Advisory until the backend PR merges, then it moves to
-          # dtf-gate.
-          - group: quality-gate-flags-7411-pending
-            tiers: quality-gate-flags
-          # Count a warm Maven JAR read once regardless of the optional checksum.
-          # Advisory until artifact-keeper#7084 merges (issue #7051).
-          - group: maven-checksum-cache-metrics-7051-pending
-            tiers: maven-checksum-cache-metrics
-          # A Virtual's tree and tree content read its members, so the
-          # package Files tab of a Virtual is no longer empty, and a private
-          # member stays hidden from an anonymous caller (artifact-keeper#7274,
-          # tier tree-virtual-members, filesystem only, seconds). Advisory
-          # until the backend PR merges, then it moves to dtf-gate.
-          - group: tree-virtual-7274-pending
-            tiers: tree-virtual-members
-          # An anonymous request to a public Maven Virtual whose only member
-          # is private gets a 401 with a Basic challenge (Bearer only for a
-          # browser), so a real mvn with credentials resolves through it
-          # (artifact-keeper#6593 and #6494, PR #6506, tier
-          # maven-virtual-anon-challenge, filesystem + client.maven, about
-          # 1 min). Advisory until the backend PR merges, then it moves to
-          # dtf-gate.
-          - group: maven-virtual-anon-challenge-6494-pending
-            tiers: maven-virtual-anon-challenge
-          # A cold Range GET on a Remote OCI blob is asked of upstream as a
-          # Range and a background fill caches the whole layer once
-          # (artifact-keeper#6870, tier oci-remote-cold-range, filesystem,
-          # about 30 s). Advisory until the backend PR merges, then it moves
-          # to dtf-gate.
-          - group: oci-remote-cold-range-6870-pending
-            tiers: oci-remote-cold-range
-          # Deleting a repository removes the permission rules that target
-          # it, GET /api/v1/permissions stops listing them once the delete
-          # job is done (artifact-keeper#7217), and a rule write for a
-          # missing target answers 400 (artifact-keeper#7228). Tier
-          # repo-delete-permission-rules, filesystem, about 10 s. Advisory
-          # until the backend PRs merge, then it moves to dtf-gate.
-          - group: repo-delete-permissions-7217-pending
-            tiers: repo-delete-permission-rules
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a
@@ -4861,13 +4813,6 @@ jobs:
           # the linked OpenSSL rather than the backend's settings.
           - group: tls-pqc-1.13.0
             tiers: tls-pqc-provider
-          # 1.13.0 (artifact-keeper#6621): a Cargo sparse-index file past
-          # 8 MiB is served whole by a Remote and a two-member Virtual, and
-          # the .crate cksum lookup still reads it, so a crate whose bytes
-          # disagree with the index is not cached. Filesystem only, under a
-          # minute. Advisory until the backend PR merges.
-          - group: cargo-large-index-1.13.0-pending
-            tiers: cargo-large-sparse-index
           # 1.13.0 conda at large-environment scale (artifact-keeper#4172).
           # conda-package-http (#4183): keep-alive and HTTP/2 through Caddy,
           # Content-Length, and Range/Accept-Ranges on the package route (the

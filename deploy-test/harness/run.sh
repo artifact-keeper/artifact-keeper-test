@@ -666,23 +666,23 @@ case "$CMD" in
              lifecycle-oci-edges-retire-fanout lifecycle-oci-held-child \
              gradle-delete-stored-metadata oidc-display-name-and-logout wasm-plugin-replicas \
              migration-helm-oci \
-             oci-presign-remote-repair rpm-repodata-content-hrefs; do
-             oci-presign-remote-repair maven-metadata-races; do
-             oci-presign-remote-repair shutdown-waiting-connections; do
-             oci-presign-remote-repair npm-gated-packument-cache; do
-             oci-presign-remote-repair promotion-uncarried-copy-scanned; do
-             oci-presign-remote-repair signing-config-unbind; do
-             oci-presign-remote-repair oci-remote-upstream-failure; do
-             oci-presign-remote-repair proxy-scan-gap-warning; do
-             oci-presign-remote-repair go-hosted-zip-latest-order; do
-             oci-presign-remote-repair npm-packument-stale-markers; do
-             oci-presign-remote-repair age-gate-451-status; do
-             oci-presign-remote-repair quality-gate-flags; do
-             oci-presign-remote-repair tree-virtual-members; do
-             oci-presign-remote-repair maven-virtual-anon-challenge; do
-             oci-presign-remote-repair oci-remote-cold-range; do
-             oci-presign-remote-repair repo-delete-permission-rules; do
-             oci-presign-remote-repair cargo-large-sparse-index; do
+             oci-presign-remote-repair rpm-repodata-content-hrefs \
+             maven-metadata-races \
+             shutdown-waiting-connections \
+             npm-gated-packument-cache \
+             promotion-uncarried-copy-scanned \
+             signing-config-unbind \
+             oci-remote-upstream-failure \
+             proxy-scan-gap-warning \
+             go-hosted-zip-latest-order \
+             npm-packument-stale-markers \
+             age-gate-451-status \
+             quality-gate-flags \
+             tree-virtual-members \
+             maven-virtual-anon-challenge \
+             oci-remote-cold-range \
+             repo-delete-permission-rules \
+             cargo-large-sparse-index promotion-package-catalog maven-upload-timeout; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;
