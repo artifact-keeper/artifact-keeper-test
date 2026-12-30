@@ -45,6 +45,8 @@
 # several searches back-to-back through one admin; the shipped default (ON)
 # would throttle the burst. Same rationale as the composer-metadata-preserve
 # and pypi-contenttype tiers.
+# #7488 also checks discovery and traversal of a mirrored NuGet audit feed.
+COVERS="7488"
 PROFILES="storage.filesystem upstreams.mocknuget-search"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"

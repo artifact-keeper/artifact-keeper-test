@@ -94,6 +94,7 @@ def index_payload():
     return {
         "version": "3.0.0",
         "resources": [
+            {"@id": f"{BASE}/audit/index.json", "@type": "VulnerabilityInfo/6.7.0"},
             {"@id": f"{BASE}/v3/flatcontainer", "@type": "PackageBaseAddress/3.0.0"},
             {"@id": f"{BASE}/v3/registration", "@type": "RegistrationsBaseUrl"},
             {"@id": f"{BASE}/v3/registration", "@type": "RegistrationsBaseUrl/3.6.0"},
@@ -128,6 +129,15 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path.rstrip("/") or "/"
         qs = parse_qs(parsed.query)
 
+        if path == "/audit/index.json":
+            return self._send(200, [{
+                "@name": "base", "@updated": "2026-01-01T00:00:00Z",
+                "@id": f"{BASE}/audit/base.json",
+            }])
+        if path == "/audit/base.json":
+            return self._send(200, {"example": [{
+                "url": "https://example.org/advisory", "severity": 2, "versions": "[1.0,2.0)",
+            }]})
         if path == "/__readyz":
             return self._send(200, b"ok", "text/plain")
         if path == "/v3/index.json":
