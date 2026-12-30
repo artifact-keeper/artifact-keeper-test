@@ -4419,9 +4419,12 @@ jobs:
           # null, and deleting a repository whose key another repository's
           # config uses answers 409 instead of a delete job that fails
           # (artifact-keeper#7521 and #7522, tier signing-config-unbind,
-          # filesystem only, under a minute).
+          # filesystem only, under a minute). Deleting a signing key that a
+          # signing config uses or that was rotated answers 409 and says so,
+          # and an unknown key answers 404 (artifact-keeper#7428, tier
+          # signing-key-delete-conflict, filesystem only, under a minute).
           - group: oci-virtual-1.13.7
-            tiers: oci-remote-cold-range oci-remote-upstream-failure tree-virtual-members repo-delete-permission-rules signing-config-unbind
+            tiers: oci-remote-cold-range oci-remote-upstream-failure tree-virtual-members repo-delete-permission-rules signing-config-unbind signing-key-delete-conflict
           # 1.13.7 tiers, seconds to two minutes each. A Remote with
           # scan_on_proxy logs no "cached UNSCANNED" warning for an npm
           # tarball the gate scans after commit (fail_open, record_only) or

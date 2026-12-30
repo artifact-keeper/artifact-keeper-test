@@ -1,0 +1,29 @@
+# DTF tier manifest: signing-key-delete-conflict (artifact-keeper#7428)
+# Profile-set: filesystem only, every step is an API call.
+#
+# THE BUG
+#   DELETE /api/v1/signing/keys/{id} answered a generic 500 DATABASE_ERROR for
+#   a key that something still references: a repository's signing config, or
+#   the successor a rotation left pointing at it. An id that does not exist
+#   answered 200 "deleted": true.
+#
+# THE PRIMITIVES
+#   A generic Local repository, an rsa key bound by its signing config, a
+#   second rsa key, and a third one that is rotated.
+#
+# THE GATES
+#   (FIX)      deleting the bound key answers 409 naming the signing config,
+#              and the key is still there (main: 500)
+#   (FIX)      deleting the rotated key answers 409 naming the rotation, and
+#              the key is still there (main: 500)
+#   (FIX)      deleting an unknown id answers 404 (main: 200)
+#   (CONTROL)  must hold on BOTH images, and shows that what the 409s tell
+#              the caller to do works: the bound key deletes once the config
+#              points at another key, and the rotated key deletes once its
+#              successor is gone
+#
+# RATE_LIMIT_ENABLED=false: a few dozen calls back to back.
+COVERS="7428"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
