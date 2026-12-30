@@ -3477,6 +3477,7 @@ jobs:
       # for artifact-keeper#7409).
       # for artifact-keeper#7399).
       # for artifact-keeper#7393).
+      # for artifact-keeper#7411).
       max-parallel: 30
       matrix:
         include:
@@ -4798,6 +4799,14 @@ jobs:
           # Advisory until the backend PR merges, then it moves to dtf-gate.
           - group: age-gate-451-status-7393-pending
             tiers: age-gate-451-status
+          # A quality gate with enforce_on_promotion off lets a promotion
+          # through, suppressed issues leave the health row and the gate, and
+          # max_high_issues / max_medium_issues count their own severity
+          # (artifact-keeper#7411, tier quality-gate-flags, filesystem, a few
+          # seconds). Advisory until the backend PR merges, then it moves to
+          # dtf-gate.
+          - group: quality-gate-flags-7411-pending
+            tiers: quality-gate-flags
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a
