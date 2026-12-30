@@ -124,6 +124,24 @@ else
 fi
 
 # -----------------------------------------------------------------------
+# Registry signing key size (artifact-keeper#6814)
+# -----------------------------------------------------------------------
+# A hosted repository signs its registry with a key it creates itself. Since
+# #6814 that key is RSA-4096, before it was RSA-2048.
+begin_test "Registry public key is RSA-4096 (#6814)"
+key_pem="$WORK_DIR/hex-public-key.pem"
+key_status=$(curl -s -o "$key_pem" -w '%{http_code}' -H "$(format_auth_header)" \
+  "${BASE_URL}/hex/${REPO_KEY}/public_key" 2>/dev/null) || true
+key_text=$(openssl pkey -pubin -in "$key_pem" -noout -text 2>&1 | head -1) || true
+if [ "$key_status" != "200" ]; then
+  fail "GET /hex/${REPO_KEY}/public_key returned HTTP ${key_status}"
+elif echo "$key_text" | grep -q "(4096 bit)"; then
+  pass
+else
+  fail "registry public key is not RSA-4096 (#6814)" "$key_text"
+fi
+
+# -----------------------------------------------------------------------
 # List artifacts via management API
 # -----------------------------------------------------------------------
 begin_test "List artifacts via management API"

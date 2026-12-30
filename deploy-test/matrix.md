@@ -340,9 +340,9 @@ defect classes) + **7, 9** (the two controls we currently disable/omit).
   `signing` tier turns verification ON for apt/dnf/apk/helm. When first written it
   surfaced three real defects (rpm signature-theater, apk `C:` encoding, helm `.prov`
   discarded) that were pinned KNOWN-RED; the backend fixes (#2645/#2679, #2634/#2677,
-  #2640/#2680) merged, 7 of 8 pins were removed, and the tier now stands as their
-  permanent regression gate. One pin remains: the apk end-to-end verify (C4) — the
-  `.SIGN.RSA` digest/framing is still not apk-verifiable on current main. Row 8s does
+  #2640/#2680) merged, all pins were removed, and the tier now stands as their
+  permanent regression gate. The apk legs also pin the `.SIGN.RSA256.` SHA-256 index
+  signature (C2, #6813) and verify it with a real `apk add` (C4). Row 8s does
   NOT close row 8 (WASM/cosign plugin signing) — that remains a separate GAP.
 - **Still GAP:** row 8 WASM plugin signing / cosign only — brick 7's
   `filesystem+trivy` profile provisions no plugin-signing keypair or plugin-load
