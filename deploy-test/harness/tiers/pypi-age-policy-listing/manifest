@@ -1,0 +1,32 @@
+# DTF tier manifest: pypi-age-policy-listing  (artifact-keeper#7177)
+# Profile-set: filesystem + upstreams.mockpypi-hold (a canned PyPI upstream
+# serving `heldpkg` 1.0.0, uploaded 400 days ago, and 1.1.0, uploaded an hour
+# ago, files with a Last-Modified of their upload time) + client.pypi (pip).
+#
+# THE GAP (#7177)
+#   The Package Age Policy (quarantine_enabled + quarantine_duration_minutes)
+#   holds a proxied file until its upstream upload time plus the window, but a
+#   Remote's simple index still listed it. pip picked the young 1.1.0 and
+#   stopped at its download's 409 "Artifact is quarantined and pending
+#   security review". The npm packument got this in artifact-keeper#6108.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7177 PR)
+#   HTML index    a Remote with a 1440 min hold leaves 1.1.0 out of the simple
+#                 page and keeps 1.0.0 (times from the Warehouse JSON API)
+#   JSON index    the PEP 691 page leaves 1.1.0 out of `files` and `versions`
+#                 (its own `upload-time`)
+#   virtual       a Virtual over that Remote leaves 1.1.0 out too
+#   pip           `pip download heldpkg` through the Remote gets 1.0.0 (main:
+#                 pip picks 1.1.0 and fails on the 409)
+#   CONTROL       1.1.0's download is still 409 and 1.0.0's is 200, and a
+#                 Remote without the hold lists 1.1.0
+#
+# Red: upstream main before the #7177 PR. Advisory in dtf-advisory's
+# pypi-hold-7177-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: under a minute. RATE_LIMIT_ENABLED=false: a dozen API calls,
+# index reads and downloads back to back.
+PROFILES="storage.filesystem upstreams.mockpypi-hold client.pypi"
+ORACLE="oracle.sh"
+COVERS="7177"
+RATE_LIMIT_ENABLED="false"
