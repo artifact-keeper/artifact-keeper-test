@@ -42,8 +42,10 @@
 #     `MIT AND LicenseRef-PSF-2.0 AND ISC` (main: `LicenseRef-MIT-AND-PSF-2.0
 #     AND ISC`) and its SBOM licenses never carry the compound as one
 #     LicenseRef. RED before the fix.
-#     Grype stores this entry as `ISC` alone and the SBOM keeps whichever
-#     row sorts first, so the SBOM entry may be `ISC` (a separate gap).
+#   (FIX) #6458: the Grype inventory used to keep only the first license
+#     (ISC) on dtf/joined. Check Grype independently, then require all three
+#     terms in CycloneDX and SPDX whichever scanner row the SBOM kept.
+#     Free text after ISC and MIT must not erase MIT from dtf/mixed.
 #   Since #6379 Trivy stores dtf-compound as `MIT AND LicenseRef-PSF-2.0`; the
 #   first CONTROL accepts either form, and the #5629 swap keeps Grype's text.
 #
@@ -51,7 +53,7 @@
 # it has no adapter, which is why it never saw this.
 #
 # RATE_LIMIT_ENABLED=false: requests back to back.
-COVERS="5629 6379"
+COVERS="5629 6379 6458"
 PROFILES="storage.filesystem scanners.trivy"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
