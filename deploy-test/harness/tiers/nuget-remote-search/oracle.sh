@@ -130,6 +130,17 @@ else
   pass "P4 (per-query cache key holds)"
 fi
 
+# FIX #7483: the legacy resource omits SemVer 2 and the 3.6.0 index is gzip.
+registration="/nuget/$REPO/v3/registration/semver2.only/index.json"
+if curl -fsS --max-time 60 "$BASE$registration" | jq -e --arg path "$registration" '
+  (."@id" | endswith($path)) and
+  (.items[0].items[0].catalogEntry.version == "1.0.0-dev.8")
+' >/dev/null; then
+  pass "FIX #7483: decoded SemVer 2 registration with a rewritten link"
+else
+  fail "FIX #7483" "expected the dotted prerelease from the 3.6.0 registration resource"
+fi
+
 echo "=== #3130 result: $FAILS failure(s) ==="
 [ "$FAILS" -eq 0 ] || exit 1
 exit 0
