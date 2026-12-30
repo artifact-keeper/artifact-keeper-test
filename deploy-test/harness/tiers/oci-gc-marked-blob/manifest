@@ -1,0 +1,40 @@
+# DTF tier manifest: oci-gc-marked-blob
+#   artifact-keeper#6970: with blob GC on, a layer the GC had marked for its
+#   sweep (`oci_blobs.pending_delete_at`) still answered HEAD 200 and could be
+#   mounted (201), so a client skipped its upload, the sweep then deleted the
+#   bytes and the pushed image was broken (GET BLOB_UNKNOWN). The fix answers
+#   HEAD 404 for a marked blob and turns a mount from it into an upload
+#   session (202), so the client uploads it again, which clears the mark.
+#
+# Profile-set: MinIO S3 (one shared namespace, so a cross-repository mount is
+# a pure metadata operation) + gc.blob-sweep-grace (new): blob GC live, the
+# scheduled tick every 10 s, the sweep only 10 minutes after the mark, so a
+# marked blob stays marked and stored for the whole run. Images are pushed over
+# /v2 with curl. The layer is aged with SQL past the age floor and the oracle
+# waits for the scheduled tick to mark it (the GC scheduler starts 120 to 150 s
+# after boot).
+#
+# THE GATES (RED on upstream main before the fix, GREEN with it)
+#   (CONTROL) the GC marks the layer of a deleted image, and the marked layer
+#             still downloads (GET 200): it is marked, not swept.
+#   (FIX #6970) HEAD on the marked layer answers 404. RED: 200.
+#   (FIX #6970) a mount of the marked layer into another image of the same
+#             repository answers 202 (an upload session). RED: 201.
+#   (FIX #6970) a cross-repository mount of the marked layer answers 202 and
+#             the target repository records no oci_blobs row. RED: 201 and a
+#             row.
+#   (CONTROL) a live layer (still referenced by a tagged image): HEAD 200 and
+#             a cross-repository mount 201.
+#   (CONTROL) re-uploading the marked layer is 201, clears the mark and HEAD
+#             answers 200 again.
+#
+# Red: upstream main before artifact-keeper#7153. Green: main + #7153.
+# Advisory in dtf-advisory's oci-gc-6970-pending until the backend PR merges,
+# then required in dtf-gate's fixes-1.13.0-robustness.
+#
+# Wall clock: about 3 to 4 minutes (the GC scheduler's start delay).
+# RATE_LIMIT_ENABLED=false: about 40 authenticated calls back to back.
+COVERS="6970"
+PROFILES="storage.s3 gc.blob-sweep-grace"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

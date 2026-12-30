@@ -1,0 +1,28 @@
+# =============================================================================
+# profiles/gc.blob-sweep-grace.yml: blob GC live, marking every 10 s, sweeping
+# only after 10 minutes
+# =============================================================================
+# The oci-gc-marked-blob tier needs a blob that the GC has marked for its sweep
+# (`oci_blobs.pending_delete_at`) and has not yet deleted, for the whole run.
+# gc.trash-blob-fast sweeps on the tick that marks (grace 0), so the window
+# never opens there.
+#
+#   BLOB_GC_ENABLED=true            blob GC marks and sweeps instead of
+#                                   dry-running (#1408). Default false.
+#   BLOB_GC_MIN_AGE_SECS=60         the unreferenced-blob age shield (#2906) at
+#                                   its floor. The oracle also ages the blob
+#                                   with SQL, so only the tick matters.
+#   BLOB_GC_SWEEP_GRACE_SECS=600    a marked blob is swept 10 minutes after its
+#                                   mark, longer than the tier runs.
+#   GC_SCHEDULE="*/10 * * * * *"   the scheduled storage-GC tick every 10 s.
+#                                   Blob marking runs only on this tick.
+#
+# Nothing else changes, so it composes onto any storage profile.
+# =============================================================================
+services:
+  backend:
+    environment:
+      BLOB_GC_ENABLED: "true"
+      BLOB_GC_MIN_AGE_SECS: "60"
+      BLOB_GC_SWEEP_GRACE_SECS: "600"
+      GC_SCHEDULE: "*/10 * * * * *"
