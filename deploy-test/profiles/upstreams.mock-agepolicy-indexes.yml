@@ -1,0 +1,59 @@
+# =============================================================================
+# profiles/upstreams.mock-agepolicy-indexes.yml: upstreams=mock-agepolicy-indexes
+# overlay (Package Age Policy and repository indexes, artifact-keeper#7250)
+# =============================================================================
+# One canned upstream (`mock-agepolicy-idx`) serving a Helm repository, an
+# Alpine branch and an RPM repository, every index dated now and each package
+# file dated with its own upload time (an old one 400 days ago, a young one an
+# hour ago). See
+# harness/tiers/age-policy-repository-indexes/fixtures/mock_agepolicy_indexes.py.
+#
+# Same escape-hatch discipline as upstreams.mockpypi-hold.yml, scoped to the
+# mock's one address.
+#
+# Required vars (run.sh exports them): DTF_SLOT, DTF_DIR.
+# =============================================================================
+services:
+  mock-agepolicy-idx:
+    image: python:3.12-slim
+    container_name: ak-dtf${DTF_SLOT}-mock-agepolicy-idx
+    command: ["python3", "-I", "/app/mock_agepolicy_indexes.py"]
+    environment:
+      MOCK_PORT: "80"
+    # The bind-mounted fixture is unreadable to the container on an
+    # SELinux-enforcing host without this (the process exits on open).
+    security_opt:
+      - label=disable
+    volumes:
+      - "${DTF_DIR}/harness/tiers/age-policy-repository-indexes/fixtures/mock_agepolicy_indexes.py:/app/mock_agepolicy_indexes.py:ro"
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "python3 -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1/__readyz',timeout=2).read()==b'ok' else 1)\""
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    networks:
+      mockagepolicyidx:
+        ipv4_address: 172.16.${DTF_SLOT}.97
+
+  backend:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-agepolicy-idx:
+        condition: service_healthy
+    environment:
+      UPSTREAM_ALLOW_PRIVATE_IPS: "true"
+      AK_SSRF_ALLOW_PRIVATE_CIDRS: 172.16.${DTF_SLOT}.97/32
+    networks:
+      dtf: {}
+      mockagepolicyidx: {}
+
+networks:
+  mockagepolicyidx:
+    name: ak-dtf${DTF_SLOT}-mockagepolicyidx
+    ipam:
+      config:
+        - subnet: 172.16.${DTF_SLOT}.0/24

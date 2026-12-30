@@ -1,0 +1,36 @@
+# DTF tier manifest: age-policy-repository-indexes  (artifact-keeper#7250)
+# Profile-set: filesystem + upstreams.mock-agepolicy-indexes (one canned
+# upstream serving a Helm repository, an Alpine branch and an RPM repository,
+# indexes dated now, package files dated with their upload time: the old one
+# 400 days ago, the young one an hour ago) + client.helm + client.apk.
+#
+# THE GAP (#7250)
+#   The Package Age Policy took every proxied file's hold from its upstream
+#   Last-Modified. Debian, RPM, Alpine, Conda and Helm upstreams regenerate and
+#   re-date their indexes on every sync, so with the policy on a Remote of
+#   these formats answered 409 for its indexes and no package resolved, old
+#   ones included. #5933 and #7232 exempted the npm, PyPI, Maven, Cargo, NuGet
+#   and Terraform listings only.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7250 PR)
+#   Helm     on a Remote with a 1440 min hold index.yaml answers 200 with
+#            dtfage 1.0.0 and 2.0.0, and a real `helm repo add` plus
+#            `helm pull --version 1.0.0` gets the old chart byte for byte
+#            (the upstream index lists it under pkgs/, so AK follows the
+#            index's URL)
+#   Alpine   APKINDEX.tar.gz answers 200 and lists both packages, and a real
+#            `apk fetch dtfold` reads it and downloads the old package byte
+#            for byte
+#   RPM      repodata/repomd.xml and the primary it names answer 200, and the
+#            old package downloads at the primary's location href
+#   CONTROL  the young chart, .apk and .rpm stay held (409 or 451)
+#
+# Red: upstream main before the #7250 PR. Advisory in dtf-advisory's
+# agepolicy-indexes-7250-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: under a minute plus the client images. RATE_LIMIT_ENABLED=false:
+# a dozen API calls and downloads back to back.
+PROFILES="storage.filesystem upstreams.mock-agepolicy-indexes client.helm client.apk"
+ORACLE="oracle.sh"
+COVERS="7250"
+RATE_LIMIT_ENABLED="false"
