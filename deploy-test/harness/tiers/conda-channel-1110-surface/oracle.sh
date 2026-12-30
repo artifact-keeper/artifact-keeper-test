@@ -535,6 +535,16 @@ else
   fail "the bare URL of a private channel is wrong" "Basic ${with_basic}; /conda/t/ ${in_url}; /t/ ${rattler}; anonymous ${anon}"
 fi
 
+begin_test "FIX #7621: the bare repository URL answers 200 for other formats too"
+got=""
+for spec in npm:npm maven:maven pypi:pypi helm:helm nuget:nuget rubygems:gems debian:debian generic:general; do
+  k="root-${spec%%:*}-${SUF}"
+  create_repo "$k" "${spec%%:*}" local || got+="create ${k} failed; "
+  st="$(root_state "/${spec#*:}/${k}/")"
+  [ "$st" = "200/200" ] || got+="${spec%%:*} ${st}; "
+done
+if [ -z "$got" ]; then pass; else fail "the bare URL is not answered" "GET/HEAD: ${got}"; fi
+
 begin_test "CONTROL #7619: the bare URL of an unknown channel does not answer 200"
 st="$(root_state "/conda/no-such-channel-${SUF}/" -H "$(auth_header)")"
 if [ "$st" = "404/404" ]; then pass; else fail "unknown channel" "GET/HEAD ${st}"; fi
