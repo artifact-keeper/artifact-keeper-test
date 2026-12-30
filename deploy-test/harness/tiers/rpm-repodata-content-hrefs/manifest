@@ -1,0 +1,42 @@
+# DTF tier manifest: rpm-repodata-content-hrefs (artifact-keeper#6975)
+# Profile-set: filesystem + client.dnf (a real Fedora RPM client).
+#
+# THE BUG (#6975 RPM1)
+# A hosted repository's repomd.xml named its documents by fixed names
+# (repodata/primary.xml.gz, filelists, other, updateinfo). A client that read
+# repomd.xml before a rebuild and its documents after it got the next
+# revision's bytes under the checksums of the previous one, and dnf failed the
+# repository with a checksum mismatch. It happens whenever a repomd.xml is held
+# across a publish: a caching proxy, a slow client, a CDN.
+#
+# THE FIX
+# repomd.xml names each document by its checksum
+# (repodata/<sha256>-primary.xml.gz, as createrepo does), and the backend
+# serves those names from the revision that holds them: the current one, the
+# previous precomputed revision, and the current and previous on-request
+# render. The fixed names stay, serving the current revision.
+#
+# THE PRIMITIVE
+# fixtures/held_repomd.py runs in the dnf client: it answers a saved
+# repomd.xml and forwards every other request to the backend. dnf pointed at it
+# reads the old repomd.xml and fetches its documents after the change.
+#
+# Oracle (discriminating, RELEASE_GATE=1):
+#   (CONTROL) publish akdep-lib, rebuild?wait=true, save repomd.xml (N);
+#             publish akdep-app, rebuild?wait=true: a later revision whose
+#             repomd.xml differs.
+#   (FIX #6975) repomd.xml names its documents by checksum. RED on main.
+#   (FIX #6975) precomputed: dnf through the held repomd.xml N installs
+#             akdep-lib. RED on main: checksum mismatch on the documents.
+#   (CONTROL) dnf against the backend directly installs akdep-app.
+#   (FIX #6975) a second repository with repodata_mode on_request:
+#             akdep-lib published, repomd.xml saved, akdep-app published, dnf
+#             through the held repomd.xml installs akdep-lib. RED on main:
+#             checksum mismatch.
+#
+# RATE_LIMIT_ENABLED=false: admin login, uploads and back-to-back metadata
+# fetches through one admin user.
+COVERS="6975"
+PROFILES="storage.filesystem client.dnf"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
