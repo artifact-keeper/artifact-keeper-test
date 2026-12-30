@@ -1,0 +1,19 @@
+# The backend's only way to registry.terraform.io and codeload.github.com in
+# the terraform-remote-module-outage tier. Stopping this container is the
+# outage. See profiles/client.terraform-remote-modules.yml.
+{
+	admin off
+	auto_https off
+}
+
+http://registry.dtf.local {
+	reverse_proxy https://registry.terraform.io {
+		header_up Host {upstream_hostport}
+	}
+}
+
+http://codeload.dtf.local {
+	reverse_proxy https://codeload.github.com {
+		header_up Host {upstream_hostport}
+	}
+}
