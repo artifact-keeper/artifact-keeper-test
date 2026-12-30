@@ -680,6 +680,7 @@ case "$CMD" in
              oci-presign-remote-repair quality-gate-flags; do
              oci-presign-remote-repair tree-virtual-members; do
              oci-presign-remote-repair maven-virtual-anon-challenge; do
+             oci-presign-remote-repair oci-remote-cold-range; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;

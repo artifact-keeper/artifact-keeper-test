@@ -1,0 +1,37 @@
+# DTF tier manifest: oci-remote-cold-range  (artifact-keeper#6870, #7241)
+# Profile-set: filesystem + upstreams.mock-oci-classify (a raw-body OCI
+# upstream on 172.16.<slot>.83, only its `large` image is used: one 4 MiB
+# layer of seeded pseudo-random bytes; the mock answers a single
+# `Range: bytes=a-b` with a 206 and logs every Range it gets and the bytes it
+# sent per blob response).
+#
+# THE GAP (#6870)
+#   A Range GET on a Remote OCI blob that is not cached yet fetched the whole
+#   layer upstream and sliced it locally, so a window at the end of a layer
+#   only arrived once upstream had streamed every byte before it. Lazy-pulling
+#   snapshotters (stargz, SOCI, Nydus) read such windows. A cold Remote member
+#   of a Virtual did the same (#7241).
+#
+# THE GATES (FIX: RED on upstream main, GREEN with artifact-keeper#6870's PR)
+#   FIX       a cold `Range: bytes=3145728-3211263` GET through the Remote
+#             answers 206 with that Content-Range and the exact 64 KiB, and the
+#             mock saw that Range header (main: no Range, one whole-layer GET)
+#   FIX       #7241: a cold `Range: bytes=1048576-1114111` GET through a
+#             Virtual over a second Remote answers 206 with that window, and
+#             the mock saw that Range header (main: no Range)
+#   CONTROL   once the whole-layer fill has been sent (polled on the mock's
+#             log), an unranged GET answers 200 with the full layer, and the
+#             mock saw exactly one unranged GET of the layer in all: the window
+#             was never cached as the layer, the fill warmed the cache, and
+#             the second read came from it
+#
+# Red: upstream main before the #6870 PR (both FIX cases). Advisory in dtf-advisory's
+# oci-remote-cold-range-6870-pending until it merges, then required in
+# dtf-gate.
+#
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: the mock upstream is on a private subnet.
+# Wall clock: about 30 s.
+COVERS="6870 7241"
+PROFILES="storage.filesystem upstreams.mock-oci-classify"
+ORACLE="oracle.sh"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
