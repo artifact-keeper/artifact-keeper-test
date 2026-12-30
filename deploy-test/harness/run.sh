@@ -678,6 +678,7 @@ case "$CMD" in
              oci-presign-remote-repair npm-packument-stale-markers; do
              oci-presign-remote-repair age-gate-451-status; do
              oci-presign-remote-repair quality-gate-flags; do
+             oci-presign-remote-repair tree-virtual-members; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;
