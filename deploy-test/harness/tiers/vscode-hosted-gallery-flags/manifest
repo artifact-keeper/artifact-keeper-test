@@ -8,6 +8,10 @@
 # failed with "Error while fetching extensions" although the extensionquery
 # was a 200 that listed the extension.
 #
+# #7329: A Local repository and a Virtual over it should list the newest
+# build per platform on /latest and with IncludeLatestVersionOnly (515).
+# A full history query (3) should still return both Linux releases.
+#
 # THE GATES
 #   (FIX)     POST /vscode/<hosted>/gallery/extensionquery, by name (flags 19)
 #             and as VS Code's own search (flags 914), answers every extension
@@ -18,5 +22,5 @@
 #             search, with its version and the VSIXPackage asset.
 PROFILES="storage.filesystem"
 ORACLE="oracle.sh"
-COVERS="6514"
+COVERS="6514 7329"
 RATE_LIMIT_ENABLED="false"
