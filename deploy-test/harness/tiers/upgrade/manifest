@@ -35,6 +35,10 @@
 # upgrade-v156-origin uses), so it is the default now and the tier runs in the
 # gate's upgrade-origins group. Green against ak-backend:main-2f08663f. Set
 # UPGRADE_OLD_IMAGE to reproduce the original rig pairing.
+# It also publishes a Maven jar through the chunked upload API of the OLD image
+# with a client-uploaded maven-metadata.xml, and asserts that the version is
+# still listed after the upgrade (artifact-keeper#6974, migration 510).
+COVERS="6974"
 PROFILES="storage.s3"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"

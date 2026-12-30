@@ -31,7 +31,8 @@
 #             returns a pending admin (each UPDATE writes a new heap tuple:
 #             the field condition, staged deterministically), confirm no
 #             admin.password exists, restart.
-#   pre-setup flag `admin` must_change_password = true and restart: the gate
+#   pre-setup flag `admin` must_change_password = true, and setup_pending where
+#             it exists (1.13.7, artifact-keeper#7430), and restart: the gate
 #             is armed by the built-in admin on both images; P2 logs in and
 #             rotates its own password; then admin completes setup with the
 #             password from admin.password.
