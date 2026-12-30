@@ -3465,8 +3465,8 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 71 legs plus dtf-advisory's 16 (artifact-keeper-test#856; recounted
-      # for artifact-keeper#6754).
+      # 71 legs plus dtf-advisory's 17 (artifact-keeper-test#856; recounted
+      # for artifact-keeper#7234).
       max-parallel: 30
       matrix:
         include:
@@ -4710,6 +4710,13 @@ jobs:
           # dtf-gate's fixes-1.13.0-robustness.
           - group: lifecycle-1.13.0-lc3-pending
             tiers: lifecycle-oci-held-child gradle-delete-stored-metadata
+          # A Virtual over a Remote OCI member answers the member's cached
+          # blob with the presigned 307 a direct pull of the Remote gets, not
+          # a 200 stream (artifact-keeper#7234, tier
+          # oci-virtual-remote-redirect, MinIO, about 30 s). Advisory until
+          # the backend PR merges, then it moves to dtf-gate.
+          - group: oci-virtual-remote-redirect-7234-pending
+            tiers: oci-virtual-remote-redirect
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a
