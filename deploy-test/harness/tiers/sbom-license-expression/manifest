@@ -10,7 +10,8 @@
 # Licenses come from the image's bundled Grype: its directory scan catalogs a
 # package-lock.json (v3) with each entry's `license` string. The tier stores
 # one lockfile in a generic repository (hosted SBOM: POST /api/v1/sbom) and
-# ships the same lockfile inside npm tarballs that a scan_on_proxy Remote
+# ships the same lockfile, as npm-shrinkwrap.json (the one npm honors for a
+# dependency), inside npm tarballs that a scan_on_proxy Remote
 # fetches from this backend's own hosted npm repository, addressed by the
 # backend's IP on the mock-osv network (proxy SBOM:
 # GET /repositories/{key}/security/proxy-sbom).
