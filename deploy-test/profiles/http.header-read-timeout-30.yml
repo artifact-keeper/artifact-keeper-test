@@ -1,0 +1,17 @@
+# =============================================================================
+# profiles/http.header-read-timeout-30.yml: a header-read timeout above the
+# 10 s default (artifact-keeper#7510)
+# =============================================================================
+# HTTP_HEADER_READ_TIMEOUT_SECS bounds how long a client may take to send a
+# request head, and before #7510 it also bounded how long a stop waited for a
+# connection that had sent nothing or part of a head. 30 s makes that wait
+# easy to tell from a prompt exit.
+#
+# stop_grace_period covers that wait, so a `docker stop` from teardown on an
+# older image never SIGKILLs a backend that still holds such a connection.
+# =============================================================================
+services:
+  backend:
+    stop_grace_period: 45s
+    environment:
+      HTTP_HEADER_READ_TIMEOUT_SECS: "30"

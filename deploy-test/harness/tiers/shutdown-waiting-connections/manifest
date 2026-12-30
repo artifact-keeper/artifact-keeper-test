@@ -1,0 +1,45 @@
+# DTF tier manifest: shutdown-waiting-connections (artifact-keeper#7510)
+# Profile-set: filesystem + http.header-read-timeout-30
+# (HTTP_HEADER_READ_TIMEOUT_SECS=30).
+#
+# THE BUG (#7510)
+# After SIGTERM the backend closed idle keep-alive connections at once but
+# kept a connection on which the client had sent nothing, or only part of a
+# request head, until its header-read timeout ran out. One such connection
+# held the stop for up to HTTP_HEADER_READ_TIMEOUT_SECS, and with a value above
+# the grace period the process was SIGKILLed before it paused migrations and
+# handed over its scheduler leases.
+#
+# THE FIX
+# On a stop an HTTP/1 connection with no request in flight is closed at once, one
+# holding part of a request head gets 1 s to finish it. Requests in flight
+# still finish.
+#
+# THE PRIMITIVE
+# fixtures/hold.py opens 10 connections that send nothing, 10 that send half
+# a request head and 5 that send one GET /livez and then idle, and records
+# when the server closes each. One request is held in flight by an ACCESS
+# EXCLUSIVE lock on `users` (the oracle's own psql session) until 6 s after
+# SIGTERM. The oracle sends SIGTERM to its own slot's backend container
+# (`docker kill -s TERM ak-dtf<slot>-backend`), waits for the exit and starts
+# the container again. An EXIT trap ends the lock and restarts the backend if
+# the oracle dies midway.
+#
+# Oracle (discriminating, RELEASE_GATE=1):
+#   (CONTROL) before SIGTERM: /readyz 200, all 25 connections open.
+#   (FIX #7510) every silent and half-sent connection is closed within 4 s
+#             of SIGTERM, while the held request is still in flight. RED on
+#             main: they stay open until the 30 s timeout.
+#   (CONTROL) every used, idle keep-alive connection is closed within 4 s.
+#   (CONTROL) the held request, released 6 s after SIGTERM, completes 200.
+#   (FIX #7510) the process exits 0 within 10 s of SIGTERM. RED on main:
+#             about 30 s.
+#   (CONTROL) it exits after the held request completed, and logs
+#             "HTTP server shut down" and "shutdown complete".
+#   (CONTROL) after `docker start` it is ready again.
+#
+# RATE_LIMIT_ENABLED=false so a 429 can never masquerade as either verdict.
+COVERS="7510"
+PROFILES="storage.filesystem http.header-read-timeout-30"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
