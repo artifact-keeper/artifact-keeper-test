@@ -15,9 +15,11 @@
 # The guard is a `NOT EXISTS`, so an UNDER-match means DELETE: the rollup of a
 # still-served subtree is reclaimed while its JAR is live. A Maven upload can
 # put a literal backslash in a coordinate — `%5C` in the request path decodes
-# to one — so any user with `write:artifacts` on a Maven repository can create
-# such a key, and a registry migrated from another product may already hold
-# some.
+# to one — so before 1.13.6 any user with `write:artifacts` on a Maven
+# repository could create such a key, and a registry migrated from another
+# product may already hold some. 1.13.6 refuses the upload with a 400
+# (artifact-keeper#7576); keys stored earlier stay, so the oracle then renames
+# plain fixtures to the key an older release stored.
 #
 # The loss is SILENT. The Maven read path SYNTHESISES a substitute
 # `maven-metadata.xml` when the stored document is gone, so `GET` keeps
