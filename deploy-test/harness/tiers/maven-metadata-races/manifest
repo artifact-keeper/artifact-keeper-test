@@ -24,6 +24,7 @@
 #   * control: one sequential real deploy is listed.
 #
 # RATE_LIMIT_ENABLED=false: the oracle drives many back-to-back PUTs.
+COVERS="6974"
 PROFILES="storage.filesystem client.maven"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"

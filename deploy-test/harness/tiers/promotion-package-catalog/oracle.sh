@@ -127,6 +127,17 @@ approval_pass="Pcc-fixture-${DTF_SLOT:-0}-$$-Aa!"
 create_dedicated_admin "$approval_user" "$approval_pass" >/dev/null || setup_failed "create second approver"
 approval_token="$(login_as "$approval_user" "$approval_pass")"
 [[ -n "$approval_token" ]] || setup_failed "sign in second approver"
+# The approver performs the promotion, and a target takes a grant even when it
+# is public (GHSA-gj2p-hv3v-g2cr), so grant the pair.
+approver_id="$(curl -sS -H "Authorization: Bearer $approval_token" "$BASE_URL/api/v1/auth/me" | jq -r '.id // empty')"
+[[ -n "$approver_id" ]] || setup_failed "resolve the second approver"
+for repo in "$prefix-cargo-src" "$prefix-cargo-dst"; do
+  repo_id="$(request "$BASE_URL/api/v1/repositories/$repo" >/dev/null; jq -r '.id // empty' "$W/response")"
+  status="$(json_request -X POST \
+    -d "{\"principal_type\":\"user\",\"principal_id\":\"$approver_id\",\"target_type\":\"repository\",\"target_id\":\"$repo_id\",\"actions\":[\"read\",\"write\"]}" \
+    "$BASE_URL/api/v1/permissions")"
+  [[ "$status" == 2* ]] || setup_failed "grant the approver $repo (HTTP $status)"
+done
 pass
 
 check_catalog() {
