@@ -186,6 +186,28 @@ note "POST -> ${c} code=${code:-none} $(abody 200); scan rows ${n0} -> ${n1}"
 [ "$n1" = "$n0" ] || fail_g "the refused submission left $((n1 - n0)) scan row(s)"
 finish_case "over-long cve_id not refused cleanly"
 
+begin_test "FIX #6794: every page of a scan's findings holds different findings, so paging returns each one once"
+reset_case
+c="$(ingest "$(jq -nc --arg a "$A_ING" '{artifact_id:$a,scanner:"dtf-ext",scanner_version:"1.0",
+  findings:[range(1; 31) | {severity:"high",title:"page \(.)",cve_id:"CVE-2099-6794\(100 + .)",affected_component:"libdtf",affected_version:"1.0.0"}]}')")"
+sid="$(jqr '.scan_id // empty' < "$W/api.body")"
+: > "$W/pages.ids"
+codes=""
+for page in 1 2 3 4 5; do
+  pc="$(api GET "/api/v1/security/scans/${sid:-00000000-0000-0000-0000-000000000000}/findings?per_page=7&page=${page}" "" "$W/page.json")"
+  codes="${codes}${pc} "
+  jqr '.items[].id' < "$W/page.json" >> "$W/pages.ids"
+  total="$(jqr '.total // empty' < "$W/page.json")"
+done
+rows="$(wc -l < "$W/pages.ids" | tr -d ' ')"
+distinct="$(sort -u "$W/pages.ids" | wc -l | tr -d ' ')"
+note "POST -> ${c}; pages -> ${codes}; total ${total:-none}; ${rows} rows, ${distinct} distinct"
+[ "$c" = "200" ] || fail_g "30-finding submission -> ${c}: $(abody)"
+[ "${total:-0}" = "30" ] || fail_g "total ${total:-none}, expected 30"
+[ "$rows" = "30" ] || fail_g "five pages of 7 returned ${rows} rows, expected 30"
+[ "$distinct" = "30" ] || fail_g "${distinct} distinct findings over the pages, expected 30 (pre-fix: ties on severity and created_at, pages overlap)"
+finish_case "findings pages overlap"
+
 # =============================================================================
 # #5153: an acknowledgement is a durable decision.
 # =============================================================================
