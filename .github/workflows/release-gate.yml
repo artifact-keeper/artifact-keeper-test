@@ -3479,6 +3479,7 @@ jobs:
       # for artifact-keeper#7393).
       # for artifact-keeper#7411).
       # 71 legs plus the advisory matrix (artifact-keeper-test#856).
+      # for artifact-keeper#7274).
       max-parallel: 30
       matrix:
         include:
@@ -4817,6 +4818,13 @@ jobs:
           # Advisory until artifact-keeper#7084 merges (issue #7051).
           - group: maven-checksum-cache-metrics-7051-pending
             tiers: maven-checksum-cache-metrics
+          # A Virtual's tree and tree content read its members, so the
+          # package Files tab of a Virtual is no longer empty, and a private
+          # member stays hidden from an anonymous caller (artifact-keeper#7274,
+          # tier tree-virtual-members, filesystem only, seconds). Advisory
+          # until the backend PR merges, then it moves to dtf-gate.
+          - group: tree-virtual-7274-pending
+            tiers: tree-virtual-members
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a
