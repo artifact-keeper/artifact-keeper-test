@@ -3468,6 +3468,7 @@ jobs:
       # 71 legs plus dtf-advisory's 17 (artifact-keeper-test#856; recounted
       # for artifact-keeper#6975).
       # for artifact-keeper#6974).
+      # for artifact-keeper#7510).
       max-parallel: 30
       matrix:
         include:
@@ -4725,6 +4726,13 @@ jobs:
           # minute). Advisory until the backend PR merges, then dtf-gate.
           - group: maven-metadata-races-6974-pending
             tiers: maven-metadata-races
+          # A stop closes connections that have sent nothing or half a request
+          # head instead of waiting out HTTP_HEADER_READ_TIMEOUT_SECS, and a
+          # request in flight still finishes (artifact-keeper#7510, tier
+          # shutdown-waiting-connections, filesystem only, under a minute).
+          # Advisory until the backend PR merges, then it moves to dtf-gate.
+          - group: shutdown-waiting-connections-7510-pending
+            tiers: shutdown-waiting-connections
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a

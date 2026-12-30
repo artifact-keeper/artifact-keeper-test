@@ -668,6 +668,7 @@ case "$CMD" in
              migration-helm-oci \
              oci-presign-remote-repair rpm-repodata-content-hrefs; do
              oci-presign-remote-repair maven-metadata-races; do
+             oci-presign-remote-repair shutdown-waiting-connections; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;
