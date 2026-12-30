@@ -46,8 +46,10 @@ abody(){ cat "$W/api.body" 2>/dev/null || true; }
 lic(){ jq -c --arg n "$1" '[.components[]? | select(.name == $n) | .licenses][0]' "$W/sbom.cdx.json" 2>/dev/null || echo null; }
 # stored <scan_type> <component> [artifact] -> the license that scan stored for it
 stored(){
-  psqlq "SELECT sp.license FROM scan_packages sp JOIN scan_results sr ON sr.id = sp.scan_result_id
-         WHERE sr.artifact_id='${3:-$A_GEN}' AND sr.scan_type='$1' AND sp.name='$2' LIMIT 1"
+  psqlq "SELECT license FROM scan_packages WHERE name='$2' AND scan_result_id=(
+           SELECT id FROM scan_results
+           WHERE artifact_id='${3:-$A_GEN}' AND scan_type='$1' AND status='completed'
+           ORDER BY completed_at DESC NULLS LAST, created_at DESC LIMIT 1)"
 }
 # clic <component> -> that component's licenses[] in the composer.lock SBOM
 clic(){ jq -c --arg n "$1" '[.components[]? | select(.name == $n or (.group // "") + "/" + .name == $n) | .licenses][0]' "$W/sbom-composer.cdx.json" 2>/dev/null || echo null; }
@@ -163,6 +165,7 @@ begin_test "setup: a composer.lock whose packages list a compound license beside
 reset_case
 jq -nc '{packages:[
   {name:"dtf/joined",version:"1.0.0",type:"library",license:["MIT AND PSF-2.0","ISC"]},
+  {name:"dtf/mixed",version:"1.0.0",type:"library",license:["ISC","MIT","Public Domain"]},
   {name:"dtf/choice",version:"1.0.0",type:"library",license:["MIT OR Apache-2.0","ISC"]}],
   "packages-dev":[]}' > "$W/composer.lock"
 A_COMP="$(curl -s --max-time 30 -X PUT -H "Authorization: Bearer $TOK" --data-binary "@$W/composer.lock" \
@@ -170,8 +173,10 @@ A_COMP="$(curl -s --max-time 30 -X PUT -H "Authorization: Bearer $TOK" --data-bi
 [ -n "$A_COMP" ] || fail_g "composer.lock upload failed"
 read -r cg cf ct <<<"$(scan_both "${A_COMP:-x}")"
 TJ="$(stored filesystem dtf/joined "$A_COMP")"; GJ="$(stored grype dtf/joined "$A_COMP")"
+GM="$(stored grype dtf/mixed "$A_COMP")"
 TC="$(stored filesystem dtf/choice "$A_COMP")"
 note "completed scans: grype ${cg}, filesystem ${cf} (after ${ct}s); dtf/joined stored as filesystem '${TJ}', grype '${GJ}'; dtf/choice filesystem '${TC}'"
+[ "${cg:-0}" -ge 1 ] 2>/dev/null || fail_g "no completed Grype scan of composer.lock"
 [ "${cf:-0}" -ge 1 ] 2>/dev/null || fail_g "no completed Trivy filesystem scan of composer.lock"
 [ -n "$TJ" ] || fail_g "the Trivy filesystem scan did not catalog dtf/joined with a license"
 code="$(api POST /api/v1/sbom "{\"artifact_id\":\"${A_COMP}\",\"format\":\"cyclonedx\",\"force_regenerate\":true}")"
@@ -179,7 +184,7 @@ SBOM_C="$(abody | jqr '.id // empty')"
 code2="$(api GET "/api/v1/sbom/${SBOM_C}")"
 abody | jq '.content // .' > "$W/sbom-composer.cdx.json" 2>/dev/null || true
 [ "$code" = "200" ] && [ "$code2" = "200" ] || fail_g "composer.lock SBOM generate/GET failed: $(abody | head -c 300)"
-finish_case "composer.lock not catalogued by the Trivy filesystem scan"
+finish_case "composer.lock scan or SBOM generation failed"
 
 begin_test "CONTROL: an element offering a choice (OR) is still wrapped as a LicenseRef (#1152)"
 reset_case
@@ -192,13 +197,33 @@ reset_case
 j="$(clic dtf/joined)"
 note "dtf/joined: stored '${TJ}', SBOM ${j}"
 [ "$TJ" = "MIT AND LicenseRef-PSF-2.0 AND ISC" ] || fail_g "the Trivy filesystem scan stored dtf/joined as '${TJ}', expected 'MIT AND LicenseRef-PSF-2.0 AND ISC' (the conjunction kept; PSF-2.0, an id outside the recognised list, wrapped alone)"
-# Which scanner's row the SBOM keeps is the merge's choice (Grype stores
-# this composer.lock entry as `ISC` alone, a separate gap); the gate here is
-# that the compound is not one opaque LicenseRef in the SBOM.
 case "$j" in
   *LicenseRef-MIT-AND*) fail_g "the SBOM licenses of dtf/joined carry the compound as one opaque LicenseRef: ${j}" ;;
   null|'') fail_g "dtf/joined has no licenses in the SBOM" ;;
 esac
 finish_case "the Trivy license list lost the compound expression"
+
+begin_test "FIX #6458: Grype and both SBOM formats retain all conjunctive licenses of dtf/joined"
+reset_case
+# Check the row itself: a complete Trivy row can mask a broken Grype scan.
+[ "$GM" = "ISC AND MIT" ] || fail_g "Grype stored dtf/mixed as '${GM}', expected 'ISC AND MIT' despite the trailing free text"
+grype_expr="ISC AND MIT AND LicenseRef-PSF-2.0"
+trivy_expr="MIT AND LicenseRef-PSF-2.0 AND ISC"
+[ "$GJ" = "$grype_expr" ] || fail_g "Grype stored dtf/joined as '${GJ}', expected '${grype_expr}'"
+jq -e --arg g "$grype_expr" --arg t "$trivy_expr" '
+  [.components[] | select(.name == "dtf/joined" or (.group // "") + "/" + .name == "dtf/joined")] |
+  length == 1 and (.[0].licenses == [{expression:$g}] or .[0].licenses == [{expression:$t}])
+' "$W/sbom-composer.cdx.json" >/dev/null || fail_g "expected one complete CycloneDX component for dtf/joined, got ${j}"
+
+code="$(api POST /api/v1/sbom "{\"artifact_id\":\"${A_COMP}\",\"format\":\"spdx\",\"force_regenerate\":true}")"
+SBOM_S="$(abody | jqr '.id // empty')"
+code2="$(api GET "/api/v1/sbom/${SBOM_S}")"
+[ "$code" = "200" ] && [ "$code2" = "200" ] || fail_g "SPDX generate/GET failed: ${code}/${code2}"
+abody | jq -e --arg g "$grype_expr" --arg t "$trivy_expr" '
+  [(.content // .).packages[] | select(.name == "dtf/joined")] |
+  length == 1 and (.[0] | .licenseDeclared == .licenseConcluded and
+    (.licenseDeclared == $g or .licenseDeclared == $t))
+' >/dev/null || fail_g "expected one SPDX package for dtf/joined with all licenses declared and concluded"
+finish_case "Grype inventory or SBOM lost a license"
 
 end_suite
