@@ -682,6 +682,7 @@ case "$CMD" in
              oci-presign-remote-repair maven-virtual-anon-challenge; do
              oci-presign-remote-repair oci-remote-cold-range; do
              oci-presign-remote-repair repo-delete-permission-rules; do
+             oci-presign-remote-repair cargo-large-sparse-index; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;
