@@ -1,0 +1,35 @@
+# DTF tier manifest: proxy-scan-gap-warning (artifact-keeper#7401)
+# Profile-set: filesystem + a run-time-filled upstream (upstreams.mock-files:
+# the stdlib-python server on 172.16.<slot>.76 whose files the oracle writes
+# over a control API).
+#
+# THE BUG
+# A Remote with scan_on_proxy logs "The artifact '<path>' was cached
+# UNSCANNED" when it caches an object that has no scan record (#1274, narrowed
+# by #5630). Under fail_open and record_only the scan gate commits an npm
+# tarball before its verdict exists and scans it after, so the warning fired
+# for a file that was being scanned. It also fired for every npm packument,
+# which the gate never scans because it is metadata.
+#
+# THE PRIMITIVES
+#   Two npm Remotes with scan_on_proxy, one fail_open and one record_only,
+#   over a mock upstream with one packument and one real tarball each. The
+#   oracle fetches the packument and the tarball through each Remote, then
+#   reads the backend container's log for lines naming this run's packages.
+#
+# THE GATES
+#   (FIX)      no "cached UNSCANNED" line for either tarball. RED on main: one
+#              per tarball, logged when the gate commits it
+#   (FIX)      no "cached UNSCANNED" line for either packument. RED on main:
+#              one per packument
+#   (CONTROL)  must hold on BOTH images: the packument and tarball fetches
+#              answer 200 and the backend log names this run's packages, so
+#              an empty grep means no warning, not no log
+#
+# RATE_LIMIT_ENABLED=false: a handful of calls back to back.
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: the mock upstream is on a private subnet.
+COVERS="7401"
+PROFILES="storage.filesystem upstreams.mock-files"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
