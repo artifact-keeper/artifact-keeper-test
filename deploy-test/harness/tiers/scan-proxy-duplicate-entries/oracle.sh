@@ -139,4 +139,13 @@ for c in "${CASES[@]}"; do
   fi
 done
 
+begin_test "FIX #7147 (npm): a tarball with entries after a single zero block is withheld under fail_closed (423 scan_identity_unestablished)"
+pull "${BASE_URL}/npm/${NPM}/dtf-zblock/-/dtf-zblock-1.0.0.tgz"
+d=$(golden_sha "npm/dtf-zblock/-/dtf-zblock-1.0.0.tgz")
+if [ "$ST" = "423" ] && [ "$(body_err)" = "scan_identity_unestablished" ] && [ "$(rows_for "$d")" = "0" ]; then
+  pass
+else
+  fail "status=${ST} scan='${SCAN}' body=$(snippet) rows=$(rows_for "$d") (200 clean means npm installs a file past the zero block that nothing scanned)"
+fi
+
 end_suite
