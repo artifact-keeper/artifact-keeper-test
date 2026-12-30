@@ -1,0 +1,27 @@
+# DTF tier manifest: lifecycle-exclude-labels  (artifact-keeper#7223)
+# Profile-set: filesystem only.
+#
+# THE FEATURE (#7223): a lifecycle policy's config takes `exclude.labels` and
+#   `match.labels`, objects of artifact label key to value. An artifact that
+#   carries every label in `exclude.labels` is never deleted by the policy,
+#   `match.labels` limits the policy to artifacts that carry every listed
+#   label, and an empty value matches the key with any value. Main rejects
+#   both keys with 400 `unknown key`, so a "keep this build" label had no
+#   effect on retention.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7223 PR)
+#   two generic artifacts uploaded to a Local and backdated 20 days, one
+#   labelled retain=true through POST /api/v1/artifacts/{id}/labels/retain:
+#   (CONTROL) the label is stored, and a policy without labels previews both
+#   (FIX)     a max_age_days 14 policy with exclude.labels {"retain": "true"}
+#             is created, previews 1 and its run deletes only the unlabelled
+#             artifact (main: 400 unknown key 'exclude.labels')
+#   (FIX)     after DELETE of the label the next run deletes the other one
+#   (FIX)     match.labels {"env": ""} scopes a max_age_days policy to the
+#             artifact labelled env=ci of two old ones (main: 400)
+#
+# Wall clock: a few seconds.
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+COVERS="7223"
+RATE_LIMIT_ENABLED="false"
