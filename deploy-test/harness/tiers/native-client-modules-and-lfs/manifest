@@ -27,6 +27,12 @@
 #         the upstream for a mixed-case file name it does not serve.
 #   #4476 since 1.10.0 (#3839) a second PUT of the same timestamped snapshot
 #         file (obj-1.0-20261006.124037-3-clear.jar) answered 409.
+#   #6757 (artifact-keeper#6757, after 1.13.0) an anonymous git-lfs download
+#         batch on a PUBLIC repository answered 401, so `git lfs pull` without
+#         credentials failed ("Git credentials ... not found") although the
+#         object GET was open. Fixed: the download batch passes the anonymous
+#         write gate on a repository that allows anonymous reads; the upload
+#         batch and the object PUT still answer 401 anonymously.
 #
 # THE GATES
 #   (FIX)     X-Terraform-Get hint + /archive type + plain-tar 400; virtual
@@ -38,16 +44,21 @@
 #             the private repo (60 s timeout; the bug hangs); NuGet mixed-case
 #             download 200 with no mixed-case upstream request; snapshot
 #             redeploy 2xx with the second bytes served. RED on 1.10.0.
+#             #6757: an anonymous download batch on a public repo is 200 with
+#             no credential in its action, and a real `git lfs pull` with no
+#             credential helper completes. RED on 1.13.0 (batch 401).
 #   (CONTROL) both images: hosted module upload, /versions, X-Terraform-Get
 #             resolving to the uploaded bytes; a real git push of an LFS object
 #             to a private repo, anonymous object GET refused, authenticated
 #             GET returns the bytes, upload actions carry Authorization; the
 #             lowercase NuGet flat-container path proxies the upstream bytes;
 #             Maven release coordinates and a 1.0-SNAPSHOT-rc1 version answer
-#             409 on a second PUT and keep the first bytes.
+#             409 on a second PUT and keep the first bytes. On a PUBLIC LFS
+#             repo the anonymous upload batch and object PUT stay 401.
 #
 # RATE_LIMIT_ENABLED=false: ~50 authenticated calls back to back.
 PROFILES="storage.filesystem client.terraform client.terraform-modules client.gitlfs upstreams.mock-files"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
 UPSTREAM_ALLOW_PRIVATE_IPS="true"
+COVERS="6757"
