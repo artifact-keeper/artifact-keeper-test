@@ -16,6 +16,7 @@
 # RATE_LIMIT_ENABLED=false: a dozen calls back to back.
 # UPSTREAM_ALLOW_PRIVATE_IPS=true: the remotes' upstream is the mock on a
 # private address.
+COVERS="6621"
 PROFILES="storage.filesystem upstreams.mock-cargo-large"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
