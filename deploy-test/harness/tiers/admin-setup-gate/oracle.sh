@@ -165,9 +165,14 @@ finish_case "#4634: another admin's pending change arms the gate at boot or rewr
 # =============================================================================
 # Pre-setup: the built-in admin itself is pending, so the gate is armed.
 # =============================================================================
-begin_test "CONTROL: with the built-in 'admin' pending (must_change_password) a restart arms the gate on both images: setup_required true, gated routes 403 SETUP_REQUIRED, the generated password readable at ${PWFILE}"
+begin_test "CONTROL: with the built-in 'admin' still in its initial setup a restart arms the gate on both images: setup_required true, gated routes 403 SETUP_REQUIRED, the generated password readable at ${PWFILE}"
 reset_case
 psql_q "UPDATE users SET must_change_password = true WHERE username = 'admin'" >/dev/null
+# Since 1.13.7 (artifact-keeper#7430) an unfinished setup is recorded in its own
+# column, and a pending password change alone no longer locks the instance.
+if [ "$(psql_q "SELECT count(*) FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'setup_pending'")" = "1" ]; then
+  psql_q "UPDATE users SET setup_pending = true WHERE username = 'admin'" >/dev/null
+fi
 restart_backend
 sr="$(setup_required)"
 a="$(anon_gate)"
@@ -177,7 +182,7 @@ note "setup_required=${sr}, anonymous list -> ${a}, password line in ${PWFILE}: 
 [ "$sr" = "true" ] || fail_g "setup_required is ${sr:-?}, expected true"
 [ "$a" = "403 SETUP_REQUIRED" ] || fail_g "an anonymous repository list answered ${a}, expected 403 SETUP_REQUIRED"
 [ -n "$ADMIN_FILE_PW" ] || fail_g "no admin password at ${PWFILE} to complete setup with"
-finish_case "the built-in admin's pending change does not arm the gate"
+finish_case "the built-in admin's unfinished setup does not arm the gate"
 
 begin_test "FIX #4634: while 'admin' is still pending, another pending admin rotating its own password does not lift the gate"
 reset_case

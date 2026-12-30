@@ -62,7 +62,7 @@ REF="0123456789abcdef0123456789abcdef01234567"
 # One line per fixture:
 #   id|format|route|upstream dir|golden path (mock)|request path|name|version|row path|row checksum override
 SPECS=(
-  "go-vuln|go|go|goproxy|goproxy/example.com/dtfscan/vulnmod/@v/v1.0.0.zip|example.com/dtfscan/vulnmod/@v/v1.0.0.zip|example.com/dtfscan/vulnmod|v1.0.0|example.com/dtfscan/vulnmod/@v/v1.0.0.zip|"
+  "go-vuln|go|go|goproxy|goproxy/golang.org/x/text/@v/v0.3.0.zip|golang.org/x/text/@v/v0.3.0.zip|golang.org/x/text|v0.3.0|golang.org/x/text/@v/v0.3.0.zip|"
   "go-clean|go|go|goproxy|goproxy/example.com/dtfscan/cleanmod/@v/v1.0.0.zip|example.com/dtfscan/cleanmod/@v/v1.0.0.zip|example.com/dtfscan/cleanmod|v1.0.0|example.com/dtfscan/cleanmod/@v/v1.0.0.zip|"
   "go-liar|go|go|goproxy|goproxy/example.com/dtfscan/liarmod/@v/v2.0.0.zip|example.com/dtfscan/liarmod/@v/v2.0.0.zip|example.com/dtfscan/liarmod|v2.0.0|example.com/dtfscan/liarmod/@v/v2.0.0.zip|"
   "gem-vuln|rubygems|gems|rubygems|rubygems/gems/rack-2.0.7.gem|gems/rack-2.0.7.gem|rack|2.0.7|gems/rack-2.0.7.gem|"
