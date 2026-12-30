@@ -3474,6 +3474,7 @@ jobs:
       # for artifact-keeper#7521).
       # for artifact-keeper#7437).
       # for artifact-keeper#7401).
+      # for artifact-keeper#7409).
       max-parallel: 30
       matrix:
         include:
@@ -4776,6 +4777,12 @@ jobs:
           # Advisory until the backend PR merges, then it moves to dtf-gate.
           - group: proxy-scan-gap-warning-7401-pending
             tiers: proxy-scan-gap-warning
+          # Hosted Go publishes are checked as module files, @latest and
+          # @v/list follow semver (artifact-keeper#7409, tier
+          # go-hosted-zip-latest-order, filesystem, no egress, a few seconds).
+          # Advisory until the backend PR merges, then it moves to dtf-gate.
+          - group: go-hosted-zip-latest-order-7409-pending
+            tiers: go-hosted-zip-latest-order
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a
