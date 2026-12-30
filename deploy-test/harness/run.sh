@@ -662,7 +662,7 @@ case "$CMD" in
              mcp-sync-interrupted-pass push-sync-partition-retry db-read-retry-failover shutdown-drain \
              lifecycle-sweep-derived-state cache-delete-across-replicas verify-skip-client-verified-oci \
              verify-skip-client-verified-oci-default go-zip-gomod-size-bound \
-             maven-virtual-metadata-strict webhook-response-body-bound \
+             maven-virtual-metadata-strict maven-checksum-cache-metrics webhook-response-body-bound \
              lifecycle-oci-edges-retire-fanout lifecycle-oci-held-child \
              gradle-delete-stored-metadata oidc-display-name-and-logout wasm-plugin-replicas \
              migration-helm-oci \
