@@ -1,0 +1,36 @@
+# DTF tier manifest: oci-remote-upstream-failure
+# (artifact-keeper#7437)
+# Profile-set: filesystem + upstreams.mock-registry (its throttle/*,
+# throttlebare/*, down/* and blobdeny/* images, see
+# ../oci-remote-upstream-auth/fixtures/mock_registry.py).
+#
+# THE BUG
+# An OCI Remote answered an upstream `429` on a blob, manifest or tag list
+# request with the generic `503 UNAVAILABLE` and this server's own
+# `Retry-After`, so a client retried long before the upstream's limit reset.
+# A blob request the upstream refused while the Remote sent its credentials
+# answered `404 BLOB_UNKNOWN`, as if the layer did not exist (the manifest
+# already answered `502 DENIED`, #4453/#4518).
+#
+# THE PRIMITIVES
+#   POST /api/v1/repositories (private docker Remotes over the mock, one with
+#        Basic upstream credentials, and a Virtual over the throttled Remote)
+#   GET and HEAD /v2/{repo}/{image}/blobs/{digest} and /manifests/v1,
+#   GET /v2/{repo}/{image}/tags/list, as admin
+#
+# Oracle (discriminating, RELEASE_GATE=1):
+#   (CONTROL) an upstream 404 is still the route's own *_UNKNOWN
+#   (CONTROL) an upstream 503 is 503 UNAVAILABLE with a Retry-After
+#   (CONTROL) a Virtual over a throttled member is the retryable 503
+#   (CONTROL) a refused blob without credentials is 404 BLOB_UNKNOWN (#4527)
+#   (FIX)     an upstream 429 is 429 TOOMANYREQUESTS with the upstream's
+#             Retry-After on blob GET and HEAD, manifest GET and HEAD and the
+#             tag list, and 429 without one when the upstream sent none
+#   (FIX)     a refused blob with credentials is 502 DENIED on GET and HEAD
+#
+# RATE_LIMIT_ENABLED=false: one login and ~30 back-to-back calls.
+COVERS="7437"
+PROFILES="storage.filesystem upstreams.mock-registry"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
