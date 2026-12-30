@@ -183,8 +183,37 @@ printf 'DTF-JAR-%s\n' "$SUF" > "${WORK}/lib.jar"
 printf 'dtf-sidecar-%s\n' "$SUF" > "${WORK}/side.sha1"
 
 PUT_FAILS=""
+# Since 1.13.6 (artifact-keeper#7576) an upload whose path holds a backslash is
+# answered 400. Keys that hold one still exist: an instance upgraded from an
+# older release, or migrated from another product, keeps them, and the guards
+# this tier tests still decide over them. So when the upload is refused, publish
+# the file under a plain placeholder name and rename the object and its rows to
+# the key an older release stored. A release that accepts the upload is tested
+# through the upload, as before.
+BS_MARK="dtfbs${SLOT}mark"
+put_backslash() { # LOCAL REPO PATH(with %5C) -> prints the http code of the publish, or why the rename failed
+  local plain="${3//%5C/${BS_MARK}}" c moved want=1
+  [[ "$3" == *.jar ]] && want=2
+  c="$(code_put "$1" "$2" "$plain")"
+  case "$c" in 200|201) ;; *) echo "$c"; return 0 ;; esac
+  mc_sh "mc cp 'l/${BUCKET}/maven/${plain}' 'l/${BUCKET}/maven/${3}' && mc rm 'l/${BUCKET}/maven/${plain}'" >/dev/null
+  if [ "$(mc_exists "maven/${3}")" != "yes" ] || [ "$(mc_exists "maven/${plain}")" != "no" ]; then
+    echo "object-rename-failed"; return 0
+  fi
+  # `E'\\\\'` is one backslash. A JAR has a row in `artifacts` and one in
+  # `maven_flat_object_owner`; a row-less rollup or its sidecar only the latter.
+  moved="$(docker exec "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U registry -d artifact_registry -tAc \
+    "WITH a AS (UPDATE artifacts SET path = replace(path, '${BS_MARK}', E'\\\\'), \
+                                     storage_key = replace(storage_key, '${BS_MARK}', E'\\\\') \
+                WHERE storage_key = 'maven/${plain}' RETURNING 1), \
+          o AS (UPDATE maven_flat_object_owner SET storage_key = replace(storage_key, '${BS_MARK}', E'\\\\') \
+                WHERE storage_key = 'maven/${plain}' RETURNING 1) \
+     SELECT (SELECT count(*) FROM a) + (SELECT count(*) FROM o);" 2>&1 | tr -d '[:space:]')"
+  [ "$moved" = "$want" ] && echo "$c" || echo "row-rename-failed(${moved}, want ${want})"
+}
 put() { # LOCAL REPO PATH
   c="$(code_put "$1" "$2" "$3")"
+  if [ "$c" = "400" ] && [[ "$3" == *%5C* ]]; then c="$(put_backslash "$1" "$2" "$3")"; fi
   case "$c" in 200|201) ;; *) PUT_FAILS="${PUT_FAILS} ${2}:${3}=${c}" ;; esac
 }
 
