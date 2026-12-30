@@ -1,0 +1,32 @@
+# DTF tier manifest: resolving-forward-proxy  (artifact-keeper#7226, #6747)
+# Profile-set: filesystem + proxy.squid-resolving (the backend sends its
+# upstream traffic through a Squid, the upstream's name resolves only at the
+# Squid, the backend has neither a DNS entry nor a route for it).
+#
+# THE GAP (#7226, #6747)
+#   Since #5459 the backend resolves every destination it hands to the
+#   environment proxy and refuses one that does not resolve, so behind a
+#   forward proxy in a network without external DNS every Remote fetch is a
+#   503 "egress proxy request refused by SSRF egress policy" with
+#   reason="unresolved". The backend PR adds an opt-in setting (named in the
+#   profile only) that leaves such a name to the proxy.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the backend PR, setting on)
+#   FIX #7226  a generic Remote on the proxy-only name downloads a file with
+#              the upstream's bytes, and the Squid logs the request
+#   FIX #6747  the Remote's test-upstream answers ok through the Squid
+#   CONTROL    a Remote on the upstream's private IP literal is refused and
+#              never reaches the Squid, a redirect from the proxy-only name to
+#              that literal is not followed through the Squid, and with the
+#              setting off (backend recreated) the proxy-only name is refused
+#              as unresolved again
+#
+# Red: upstream main before the backend PR. Advisory in dtf-advisory's
+# resolving-proxy-7226-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: about a minute, most of it the backend recreate.
+# RATE_LIMIT_ENABLED=false: a few API calls and downloads back to back.
+PROFILES="storage.filesystem proxy.squid-resolving"
+ORACLE="oracle.sh"
+COVERS="7226 6747"
+RATE_LIMIT_ENABLED="false"
