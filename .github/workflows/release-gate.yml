@@ -3465,8 +3465,8 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 71 legs plus dtf-advisory's 16 (artifact-keeper-test#856; recounted
-      # for artifact-keeper#6754).
+      # 71 legs plus dtf-advisory's 17 (artifact-keeper-test#856; recounted
+      # for artifact-keeper-web#1042).
       max-parallel: 30
       matrix:
         include:
@@ -4700,6 +4700,13 @@ jobs:
           # cannot see this. Backend axis, so the published adapter :1.
           - group: sbom-license-trivy-1.12.4
             tiers: sbom-license-expression-trivy
+          # An upload that replaces an artifact's bytes in place, for example
+          # after a delete, reports `content_updated_at` (artifact-keeper-web#1042,
+          # artifact-keeper#7540, tier artifact-content-updated-at, filesystem
+          # only, under a minute). Advisory until the backend PR merges, then
+          # it moves to dtf-gate.
+          - group: artifact-content-updated-at-1042-pending
+            tiers: artifact-content-updated-at
           # 1.13.0 (artifact-keeper#6588, #6333): no lifecycle policy trashes
           # a child manifest a live index still references, so every platform
           # of a multi-arch image keeps pulling by digest
