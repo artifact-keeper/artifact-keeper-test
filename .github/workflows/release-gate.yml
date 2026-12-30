@@ -4813,6 +4813,10 @@ jobs:
           # dtf-gate.
           - group: quality-gate-flags-7411-pending
             tiers: quality-gate-flags
+          # Count a warm Maven JAR read once regardless of the optional checksum.
+          # Advisory until artifact-keeper#7084 merges (issue #7051).
+          - group: maven-checksum-cache-metrics-7051-pending
+            tiers: maven-checksum-cache-metrics
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a
