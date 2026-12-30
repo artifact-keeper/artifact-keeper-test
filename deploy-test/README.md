@@ -7,19 +7,20 @@ Coverage half of the release-assurance program (design:
 blue-fix pool's slot/port discipline and the existing `tests/lib/common.sh` /
 `scripts/run-suite.sh` assertion harness in strict `RELEASE_GATE=1` mode.
 
-## Status: built — 9 tiers green locally
+## Status and gate wiring
 
 > **See [`ARCHITECTURE.md`](ARCHITECTURE.md)** for the full layout, the lines between DTF /
-> the corpus / the k8s gate / the rig, how to add a tier, and the honest verification status.
+> the corpus / the k8s gate / the rig, how to add a tier, and how tiers are wired.
 
-All nine tiers exist and ran green sequentially (each discriminating — passes on the fixed
-image, fails on a pre-fix one): `smoke` `isolation` `migration` `native-client`
-`proxy-egress` `sso` `upgrade` `supply-chain` `dos`. Coverage: every must-have escaped-defect
-class + both previously-disabled controls; the one GAP is row 8 (WASM/cosign signing). See
-`matrix.md`.
+`.github/workflows/release-gate.yml` runs DTF tiers against the candidate image:
 
-**Verified locally (arm64) only** — nothing has run on `ak-docker-runners` / x86_64 yet, and
-the CI-gate workflow (brick 8) is deferred as online work. Details in `ARCHITECTURE.md` §7–8.
+- `dtf-gate` groups block a release.
+- `dtf-advisory` groups are reported and never block.
+- A tier named in neither runs in no release gate run. The mesh tiers are listed in
+  `nightly-mesh.yml`, which no schedule or caller runs.
+
+A tier runs only when a `tiers:` group names it. `grep -nE '^ +tiers:' ../.github/workflows/release-gate.yml`
+prints the groups, and `matrix.md` marks the rows that do not block.
 
 ## Run
 
