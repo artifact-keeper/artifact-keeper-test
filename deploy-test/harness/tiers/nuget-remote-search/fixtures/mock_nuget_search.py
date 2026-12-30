@@ -23,6 +23,7 @@ asserts a non-matching query returns zero hits and that two different queries
 return different payloads, which is what catches a proxy whose response cache
 key does not encode the query parameters.
 """
+import gzip
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -95,7 +96,7 @@ def index_payload():
         "version": "3.0.0",
         "resources": [
             {"@id": f"{BASE}/v3/flatcontainer", "@type": "PackageBaseAddress/3.0.0"},
-            {"@id": f"{BASE}/v3/registration", "@type": "RegistrationsBaseUrl"},
+            {"@id": f"{BASE}/v3/legacy", "@type": "RegistrationsBaseUrl"},
             {"@id": f"{BASE}/v3/registration", "@type": "RegistrationsBaseUrl/3.6.0"},
             {"@id": f"{BASE}/v3/query", "@type": "SearchQueryService"},
             {"@id": f"{BASE}/v3/query", "@type": "SearchQueryService/3.0.0-beta"},
@@ -115,10 +116,13 @@ def registration_payload(pid):
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
-    def _send(self, code, body, ctype="application/json"):
+    def _send(self, code, body, ctype="application/json", compressed=False):
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if compressed:
+            raw = gzip.compress(raw)
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
@@ -143,6 +147,15 @@ class Handler(BaseHTTPRequestHandler):
             take = max(0, min(100, _int("take", 20)))
             pre = qs.get("prerelease", ["false"])[0].lower() in ("1", "true", "yes")
             return self._send(200, search_payload(q, skip, take, pre))
+        # Only the 3.6.0 resource lists the dotted prerelease. The legacy
+        # resource returns 404 for that package, as on NuGet.org.
+        if path == "/v3/registration/semver2.only/index.json":
+            doc = registration_payload("semver2.only")
+            doc["items"] = [{"count": 1, "lower": "1.0.0-dev.8", "upper": "1.0.0-dev.8",
+                             "items": [{"catalogEntry": {"id": "SemVer2.Only", "version": "1.0.0-dev.8"}}]}]
+            return self._send(200, doc, compressed=True)
+        if path.startswith("/v3/legacy/") and path != "/v3/legacy/semver2.only/index.json":
+            return self._send(200, registration_payload(path.split("/")[-2]))
         if path.startswith("/v3/registration/") and path.endswith("/index.json"):
             pid = path[len("/v3/registration/"):-len("/index.json")]
             return self._send(200, registration_payload(pid))
