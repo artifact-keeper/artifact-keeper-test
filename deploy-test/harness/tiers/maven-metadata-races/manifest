@@ -1,0 +1,29 @@
+# DTF tier manifest: maven-metadata-races  (artifact-keeper#6974)
+# Profile-set: filesystem / single + client.maven (Maven 3.9, Temurin 17).
+#
+# The bug (#6974): a hosted Maven repository served the maven-metadata.xml the
+# deploy plugin uploads. The client builds that document from the index it read
+# before its own deploy, so a delete or another deploy in between is lost from
+# it: a deleted version comes back with the next deploy (MD1), one of two
+# parallel deploys goes missing for good (MD2), and a failed clear on delete
+# keeps a deleted version listed (MD3). The fix builds the index from the
+# stored artifacts on every read.
+#
+# Oracle (oracle.sh):
+#   * FIX MD1: a client's read, a delete of 2.0.0, then the client's 3.0.0
+#     deploy and its index upload. The index lists exactly 1.0.0 and 3.0.0
+#     (main: 2.0.0 is listed again).
+#   * FIX range: a real `mvn dependency:get` of `[1.0.0,3.0.0)` on that
+#     artifact resolves 1.0.0 (main: it picks the deleted 2.0.0 and fails).
+#   * FIX MD2: two reads, then two deploys each uploading its read plus its
+#     own version. The index lists 1.0.0, 2.0.0 and 3.0.0 (main: 2.0.0 is
+#     missing).
+#   * FIX real parallel: five real `mvn deploy:deploy-file` runs in parallel
+#     while 1.0.0 is deleted. The index lists exactly the versions whose jar
+#     is stored (main: usually a lost or a deleted version, not every run).
+#   * control: one sequential real deploy is listed.
+#
+# RATE_LIMIT_ENABLED=false: the oracle drives many back-to-back PUTs.
+PROFILES="storage.filesystem client.maven"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

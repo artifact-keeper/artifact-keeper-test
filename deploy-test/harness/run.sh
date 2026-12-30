@@ -667,6 +667,7 @@ case "$CMD" in
              gradle-delete-stored-metadata oidc-display-name-and-logout wasm-plugin-replicas \
              migration-helm-oci \
              oci-presign-remote-repair rpm-repodata-content-hrefs; do
+             oci-presign-remote-repair maven-metadata-races; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;
