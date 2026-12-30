@@ -161,9 +161,10 @@ fi
 # -----------------------------------------------------------------------
 begin_test "Download gem"
 dl_file="$WORK_DIR/downloaded.gem"
+dl_url="${BASE_URL}/gems/${REPO_KEY}/gems/${GEM_NAME}-${GEM_VERSION}.gem"
 dl_status=$(curl -sf -o "$dl_file" -w '%{http_code}' \
   -H "$(format_auth_header)" \
-  "${BASE_URL}/gems/${REPO_KEY}/gems/${GEM_NAME}-${GEM_VERSION}.gem" 2>/dev/null) || true
+  "$dl_url" 2>/dev/null) || true
 
 if [ "$dl_status" = "200" ]; then
   if [ -s "$dl_file" ]; then
@@ -171,10 +172,8 @@ if [ "$dl_status" = "200" ]; then
   else
     fail "downloaded gem is empty"
   fi
-elif [ "$dl_status" = "404" ] || [ "$dl_status" = "405" ]; then
-  skip "download endpoint not available for this format (status: ${dl_status})"
 else
-  fail "gem download returned ${dl_status}, expected 200"
+  fail "gem download returned ${dl_status}, expected 200: GET ${dl_url}"
 fi
 
 # -----------------------------------------------------------------------
@@ -270,31 +269,46 @@ fi
 # Delete gem and verify removal
 # -----------------------------------------------------------------------
 begin_test "Delete gem and verify removal"
-status=$(curl -s -o /dev/null -w "%{http_code}" \
-  -X DELETE -H "$(format_auth_header)" \
-  "${BASE_URL}/gems/${REPO_KEY}/api/v1/gems/yank" \
-  -d "gem_name=${GEM_NAME}&version=${GEM_VERSION}" 2>&1) || true
-if [ "$status" = "200" ] || [ "$status" = "204" ]; then
-  # Verify the yanked gem is no longer downloadable
-  verify_status=$(curl -s -o /dev/null -w "%{http_code}" \
-    -H "$(format_auth_header)" \
-    "${BASE_URL}/gems/${REPO_KEY}/gems/${GEM_NAME}-${GEM_VERSION}.gem" 2>&1) || true
-  if [ "$verify_status" = "404" ]; then
-    pass
-  else
-    fail "gem still accessible after yank (status: ${verify_status})"
-  fi
+# The backend has no yank route under /gems, so the delete goes through the
+# management API.
+
+# fetch_specs_index: the decompressed specs.4.8.gz, in $WORK_DIR/specs.4.8. It
+# is Ruby Marshal data, in which each version is a plain string.
+fetch_specs_index() {
+  curl -sf -o "$WORK_DIR/specs.4.8.gz" -H "$(format_auth_header)" \
+    "${BASE_URL}/gems/${REPO_KEY}/specs.4.8.gz" || return 1
+  gzip -dc "$WORK_DIR/specs.4.8.gz" > "$WORK_DIR/specs.4.8"
+}
+
+# The second version must still be listed: an index that is empty or unreadable
+# is not evidence that the first one was removed.
+deleted_gem_left_index() {
+  fetch_specs_index || return 1
+  grep -aqF "$GEM_VERSION_V2" "$WORK_DIR/specs.4.8" || return 1
+  ! grep -aqF "$GEM_VERSION" "$WORK_DIR/specs.4.8"
+}
+
+gem_download_is_404() {
+  verify_status=$(curl -s -o /dev/null -w '%{http_code}' \
+    -H "$(format_auth_header)" "$dl_url") || true
+  [ "$verify_status" = "404" ]
+}
+
+if ! fetch_specs_index || ! grep -aqF "$GEM_VERSION" "$WORK_DIR/specs.4.8"; then
+  fail "gem ${GEM_VERSION} is not in specs.4.8.gz before the delete, so its removal cannot be checked"
 else
-  # Try management API delete
-  status=$(curl -s -o /dev/null -w "%{http_code}" \
-    -X DELETE -H "$(auth_header)" \
-    "${BASE_URL}/api/v1/repositories/${REPO_KEY}/artifacts/${GEM_NAME}/${GEM_VERSION}/${GEM_NAME}-${GEM_VERSION}.gem" 2>&1) || true
-  if [ "$status" = "200" ] || [ "$status" = "204" ]; then
-    pass
-  elif [ "$status" = "404" ] || [ "$status" = "405" ]; then
-    skip "delete not supported for this format (status: ${status})"
+  delete_url="${BASE_URL}/api/v1/repositories/${REPO_KEY}/artifacts/${GEM_NAME}/${GEM_VERSION}/${GEM_NAME}-${GEM_VERSION}.gem"
+  status=$(curl -s -o /dev/null -w '%{http_code}' \
+    -X DELETE -H "$(auth_header)" "$delete_url") || true
+  verify_status=""
+  if [ "$status" != "200" ] && [ "$status" != "204" ]; then
+    fail "delete returned ${status}, expected 200 or 204: DELETE ${delete_url}"
+  elif ! wait_until "deleted gem download to return 404" 15 gem_download_is_404; then
+    fail "deleted gem download returned ${verify_status}, expected 404: GET ${dl_url}"
+  elif ! wait_until "deleted gem to leave specs.4.8.gz" 15 deleted_gem_left_index; then
+    fail "15s after the delete, specs.4.8.gz does not list ${GEM_VERSION_V2} alone (${GEM_VERSION} still present, or the index is unreadable)"
   else
-    fail "delete returned ${status}"
+    pass
   fi
 fi
 

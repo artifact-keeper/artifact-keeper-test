@@ -113,9 +113,10 @@ fi
 # -----------------------------------------------------------------------
 begin_test "Download package"
 dl_file="$WORK_DIR/downloaded.tar.gz"
+dl_url="${BASE_URL}/cran/${REPO_KEY}/src/contrib/${PACKAGE_NAME}_${PACKAGE_VERSION}.tar.gz"
 dl_status=$(curl -sf -o "$dl_file" -w '%{http_code}' \
   -H "$(format_auth_header)" \
-  "${BASE_URL}/cran/${REPO_KEY}/src/contrib/${PACKAGE_NAME}_${PACKAGE_VERSION}.tar.gz" 2>/dev/null) || true
+  "$dl_url" 2>/dev/null) || true
 
 if [ "$dl_status" = "200" ]; then
   # Verify the archive contains the DESCRIPTION file
@@ -124,10 +125,8 @@ if [ "$dl_status" = "200" ]; then
   else
     fail "downloaded archive does not contain DESCRIPTION"
   fi
-elif [ "$dl_status" = "404" ] || [ "$dl_status" = "405" ]; then
-  skip "download endpoint not available for this format (status: ${dl_status})"
 else
-  fail "package download returned ${dl_status}, expected 200"
+  fail "package download returned ${dl_status}, expected 200: GET ${dl_url}"
 fi
 
 # -----------------------------------------------------------------------

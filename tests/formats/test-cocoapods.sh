@@ -102,9 +102,10 @@ fi
 # -----------------------------------------------------------------------
 begin_test "Download podspec"
 dl_file="$WORK_DIR/downloaded.podspec.json"
+dl_url="${BASE_URL}/cocoapods/${REPO_KEY}/Specs/${POD_NAME}/${POD_VERSION}/${POD_NAME}.podspec.json"
 dl_status=$(curl -sf -o "$dl_file" -w '%{http_code}' \
   -H "$(format_auth_header)" \
-  "${BASE_URL}/cocoapods/${REPO_KEY}/Specs/${POD_NAME}/${POD_VERSION}/${POD_NAME}.podspec.json" 2>/dev/null) || true
+  "$dl_url" 2>/dev/null) || true
 
 if [ "$dl_status" = "200" ] && [ -s "$dl_file" ]; then
   # Verify the content looks like our podspec
@@ -113,10 +114,8 @@ if [ "$dl_status" = "200" ] && [ -s "$dl_file" ]; then
   else
     fail "downloaded podspec does not contain expected pod name"
   fi
-elif [ "$dl_status" = "404" ] || [ "$dl_status" = "405" ]; then
-  skip "download endpoint not available for this format (status: ${dl_status})"
 else
-  fail "podspec download returned ${dl_status}, expected 200"
+  fail "podspec download returned ${dl_status}, expected 200: GET ${dl_url}"
 fi
 
 # -----------------------------------------------------------------------

@@ -111,34 +111,22 @@ fi
 # Pull chart
 # ---------------------------------------------------------------------------
 begin_test "Pull chart via helm"
-# Add the repo to helm
-helm repo add "ak-${RUN_ID}" "${BASE_URL}/helm/${REPO_KEY}" \
-  --username "$ADMIN_USER" --password "$ADMIN_PASS" 2>/dev/null || true
-
-helm repo update "ak-${RUN_ID}" 2>/dev/null || true
-
+# Every step goes through the helm client. A direct fetch of the chart would
+# hide a wrong URL in index.yaml.
+helm_log="$WORK_DIR/helm-pull.log"
 mkdir -p "$WORK_DIR/pull-dest"
-pull_ok=false
-if helm pull "ak-${RUN_ID}/${CHART_NAME}" --version "$CHART_VERSION" \
-     -d "$WORK_DIR/pull-dest" 2>/dev/null; then
-  pull_ok=true
-fi
-
-# Fall back to direct download if helm pull did not succeed
-if ! $pull_ok; then
-  dl_status=$(curl -sf -o "$WORK_DIR/pull-dest/${CHART_NAME}-${CHART_VERSION}.tgz" \
-    -H "$(format_auth_header)" \
-    "${BASE_URL}/helm/${REPO_KEY}/charts/${CHART_NAME}-${CHART_VERSION}.tgz" \
-    -w '%{http_code}' 2>/dev/null) || true
-  if [ -f "$WORK_DIR/pull-dest/${CHART_NAME}-${CHART_VERSION}.tgz" ]; then
-    pull_ok=true
-  fi
-fi
-
-if $pull_ok && [ -f "$WORK_DIR/pull-dest/${CHART_NAME}-${CHART_VERSION}.tgz" ]; then
-  pass
+if ! helm repo add "ak-${RUN_ID}" "${BASE_URL}/helm/${REPO_KEY}" \
+     --username "$ADMIN_USER" --password "$ADMIN_PASS" >"$helm_log" 2>&1; then
+  fail "helm repo add failed for ${BASE_URL}/helm/${REPO_KEY}" "$(cat "$helm_log")"
+elif ! helm repo update "ak-${RUN_ID}" >"$helm_log" 2>&1; then
+  fail "helm repo update failed for ${BASE_URL}/helm/${REPO_KEY}" "$(cat "$helm_log")"
+elif ! helm pull "ak-${RUN_ID}/${CHART_NAME}" --version "$CHART_VERSION" \
+       -d "$WORK_DIR/pull-dest" >"$helm_log" 2>&1; then
+  fail "helm pull of ${CHART_NAME} ${CHART_VERSION} failed" "$(cat "$helm_log")"
+elif [ ! -f "$WORK_DIR/pull-dest/${CHART_NAME}-${CHART_VERSION}.tgz" ]; then
+  fail "helm pull succeeded but wrote no ${CHART_NAME}-${CHART_VERSION}.tgz"
 else
-  fail "could not pull chart back from registry"
+  pass
 fi
 
 # ---------------------------------------------------------------------------

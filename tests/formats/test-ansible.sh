@@ -108,26 +108,29 @@ fi
 # -----------------------------------------------------------------------
 begin_test "Download and verify collection"
 # -----------------------------------------------------------------------
-# Download via the management API artifact endpoint
-if curl -sf -H "$(auth_header)" \
-    -o "${WORK_DIR}/downloaded-collection.tar.gz" \
-    "${BASE_URL}/api/v1/repositories/${REPO_KEY}/artifacts/testns/testcoll/1.0.0/testns-testcoll-1.0.0.tar.gz"; then
-  if [ -f "${WORK_DIR}/downloaded-collection.tar.gz" ] && [ -s "${WORK_DIR}/downloaded-collection.tar.gz" ]; then
-    pass
-  else
-    fail "downloaded file is empty"
-  fi
+# ansible-galaxy fetches the tarball from the download_url in the collection
+# version document, so the test does too.
+dl_file="${WORK_DIR}/downloaded-collection.tar.gz"
+version_url="${BASE_URL}/ansible/${REPO_KEY}/api/v3/collections/testns/testcoll/versions/1.0.0/"
+version_doc=$(curl -s -H "$(format_auth_header)" "$version_url" 2>/dev/null) || true
+dl_url=$(jq -r '.download_url // empty' <<<"$version_doc" 2>/dev/null) || true
+# A root-relative download_url resolves against the server origin.
+case "$dl_url" in
+  /*) dl_url="${BASE_URL}${dl_url}" ;;
+esac
+
+if [ -z "$dl_url" ]; then
+  fail "collection version document advertises no download_url: GET ${version_url}" "$version_doc"
 else
-  # Try the Galaxy download endpoint
-  dl_status=$(curl -s -o "${WORK_DIR}/downloaded-collection.tar.gz" -w '%{http_code}' \
+  dl_status=$(curl -s -o "$dl_file" -w '%{http_code}' \
     -H "$(format_auth_header)" \
-    "${BASE_URL}/ansible/${REPO_KEY}/api/v3/collections/testns/testcoll/versions/1.0.0/download/" 2>/dev/null) || true
-  if [ "$dl_status" = "200" ] && [ -s "${WORK_DIR}/downloaded-collection.tar.gz" ]; then
-    pass
-  elif [ "$dl_status" = "404" ] || [ "$dl_status" = "405" ]; then
-    skip "download endpoint not available for this format (status: ${dl_status})"
+    "$dl_url" 2>/dev/null) || true
+  if [ "$dl_status" != "200" ]; then
+    fail "collection download returned ${dl_status}, expected 200: GET ${dl_url} (download_url from the version document)"
+  elif [ ! -s "$dl_file" ]; then
+    fail "downloaded collection is empty: GET ${dl_url}"
   else
-    fail "download failed (status: ${dl_status})"
+    pass
   fi
 fi
 

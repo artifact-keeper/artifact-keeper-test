@@ -119,27 +119,17 @@ fi
 begin_test "Download and verify recipe file"
 # -----------------------------------------------------------------------
 dl_file="${WORK_DIR}/downloaded-conanfile.py"
-dl_status=$(curl -sf -o "$dl_file" -w '%{http_code}' \
+dl_url="${BASE_URL}/conan/${REPO_KEY}/v2/conans/testlib/1.0.0/_/_/revisions/${REVISION}/files/conanfile.py"
+dl_status=$(curl -s -o "$dl_file" -w '%{http_code}' \
   -H "$(format_auth_header)" \
-  "${BASE_URL}/conan/${REPO_KEY}/v2/conans/testlib/1.0.0/_/_/revisions/${REVISION}/files/conanfile.py" 2>/dev/null) || true
+  "$dl_url" 2>/dev/null) || true
 
-if [ "$dl_status" = "200" ] && [ -s "$dl_file" ]; then
-  pass
+if [ "$dl_status" != "200" ]; then
+  fail "recipe file download returned ${dl_status}, expected 200: GET ${dl_url}"
+elif [ ! -s "$dl_file" ]; then
+  fail "downloaded recipe file is empty: GET ${dl_url}"
 else
-  # Try management API
-  if curl -sf -H "$(auth_header)" \
-      -o "$dl_file" \
-      "${BASE_URL}/api/v1/repositories/${REPO_KEY}/artifacts/testlib/1.0.0/conanfile.py"; then
-    if [ -s "$dl_file" ]; then
-      pass
-    else
-      fail "downloaded file is empty"
-    fi
-  elif [ "$dl_status" = "404" ] || [ "$dl_status" = "405" ]; then
-    skip "download endpoint not available for this format (status: ${dl_status})"
-  else
-    fail "download failed (status: ${dl_status})"
-  fi
+  pass
 fi
 
 # -----------------------------------------------------------------------

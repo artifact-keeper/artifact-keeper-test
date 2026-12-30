@@ -140,27 +140,17 @@ fi
 # -----------------------------------------------------------------------
 begin_test "Download and verify package"
 dl_file="$WORK_DIR/downloaded-hex.tar"
-dl_status=$(curl -sf -o "$dl_file" -w '%{http_code}' \
+dl_url="${BASE_URL}/hex/${REPO_KEY}/tarballs/${PACKAGE_NAME}-${PACKAGE_VERSION}.tar"
+dl_status=$(curl -s -o "$dl_file" -w '%{http_code}' \
   -H "$(format_auth_header)" \
-  "${BASE_URL}/hex/${REPO_KEY}/tarballs/${PACKAGE_NAME}-${PACKAGE_VERSION}.tar" 2>/dev/null) || true
+  "$dl_url" 2>/dev/null) || true
 
-if [ "$dl_status" = "200" ] && [ -s "$dl_file" ]; then
-  pass
+if [ "$dl_status" != "200" ]; then
+  fail "package download returned ${dl_status}, expected 200: GET ${dl_url}"
+elif [ ! -s "$dl_file" ]; then
+  fail "downloaded package is empty: GET ${dl_url}"
 else
-  # Try the management API
-  if curl -sf -H "$(auth_header)" \
-      -o "$dl_file" \
-      "${BASE_URL}/api/v1/repositories/${REPO_KEY}/artifacts/${PACKAGE_NAME}/${PACKAGE_VERSION}/${PACKAGE_NAME}-${PACKAGE_VERSION}.tar"; then
-    if [ -s "$dl_file" ]; then
-      pass
-    else
-      fail "downloaded file is empty"
-    fi
-  elif [ "$dl_status" = "404" ] || [ "$dl_status" = "405" ]; then
-    skip "download endpoint not available for this format (status: ${dl_status})"
-  else
-    fail "download failed (status: ${dl_status})"
-  fi
+  pass
 fi
 
 # -----------------------------------------------------------------------
