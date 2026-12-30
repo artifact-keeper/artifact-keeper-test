@@ -674,6 +674,7 @@ case "$CMD" in
              oci-presign-remote-repair signing-config-unbind; do
              oci-presign-remote-repair oci-remote-upstream-failure; do
              oci-presign-remote-repair proxy-scan-gap-warning; do
+             oci-presign-remote-repair go-hosted-zip-latest-order; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;
