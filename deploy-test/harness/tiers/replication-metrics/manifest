@@ -1,0 +1,40 @@
+# DTF tier manifest: replication-metrics  (artifact-keeper#6550)
+# Profile-set: filesystem + a real second Artifact Keeper instance
+# (peer.second-instance: `peer-backend` with its own `peer-db`, same image,
+# published on 127.0.0.1:${TRIVY_PORT}). Instance A is `backend`, B its push
+# peer.
+#
+# THE GAP (#6550)
+# Peer replication had no metrics: failed transfers, failed heartbeats and
+# the queue were visible in log lines and GET /api/v1/peers only, so an alert
+# on a stalled peer matched Loki text. The backend now exports per peer
+# ak_peer_up, ak_peer_info, ak_peer_last_heartbeat_timestamp_seconds,
+# ak_replication_transfers_total{result}, ak_replication_transferred_bytes_total,
+# ak_replication_tasks{status}, ak_replication_oldest_pending_task_age_seconds
+# and per subscription ak_replication_last_success_timestamp_seconds.
+#
+# THE PEERS
+# B is registered on A as a push peer of one generic repo with a `*`-scoped
+# key minted on B, set online in the DB instead of waiting for a heartbeat.
+# A second peer D points at a host that does not exist, so its push fails.
+# The sync worker (10 s tick) delivers for real.
+#
+# Oracle (discriminating):
+#   (CONTROL) a REST PUT on A reaches B (sha256 equal), so the wiring works.
+#   (FIX)     RED on main (no such series):
+#             #6550-1 A's metrics count the delivery to B as a success and
+#                     its bytes;
+#             #6550-2 A's metrics count a failed transfer to D;
+#             #6550-3 after A restarts (the gauge refresh runs 10 s after
+#                     boot, then every 5 min) ak_peer_up is 1 for B,
+#                     ak_peer_info names B and the subscription's last
+#                     success timestamp is set.
+#
+# RATE_LIMIT_ENABLED=false: authenticated calls back to back on A and B.
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: peer endpoints go through
+# validate_outbound_url and both instances sit on private compose addresses.
+PROFILES="storage.filesystem peer.second-instance"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
+COVERS="6550"
