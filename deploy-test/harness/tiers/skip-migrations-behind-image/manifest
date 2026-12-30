@@ -1,0 +1,32 @@
+# DTF tier manifest: skip-migrations-behind-image  (artifact-keeper#6591)
+# Profile-set: filesystem.
+#
+# THE PROBLEM (#6591)
+# With SKIP_MIGRATIONS=true the backend applies nothing and checked nothing.
+# A pod whose pre-upgrade `db-migrate` Job failed or never ran started and
+# served on a schema older than its image.
+#
+# THE FIX
+# With the flag the backend compares the migrations its image embeds with
+# _sqlx_migrations and refuses to start when one is missing or recorded as
+# failed, naming the versions. A ledger ahead of the image (a rollback)
+# still starts.
+#
+# THE PRIMITIVE: A SECOND POD ON THE SAME DATABASE
+# The slot's backend migrates and keeps serving. The oracle starts a second
+# container from the same image, network, volume and environment plus
+# SKIP_MIGRATIONS=true, "the next pod", after editing the ledger.
+#
+# Oracle (discriminating, RELEASE_GATE=1):
+#   (CONTROL) on the up to date ledger the second pod starts and stays up.
+#   (FIX #6591) with the image's newest migration unrecorded the second pod
+#             exits non-zero and its log refuses SKIP_MIGRATIONS=true naming
+#             that version. RED on main: it starts and stays up.
+#   (FIX #6591) with that migration recorded as failed (success = false) the
+#             second pod refuses it as failed. RED on main: it starts.
+#   (CONTROL) with the row restored and a newer row recorded (the rollback
+#             case) the second pod starts and stays up.
+#   (CONTROL) the slot's own backend serves /readyz 200 throughout.
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+COVERS="6591"
