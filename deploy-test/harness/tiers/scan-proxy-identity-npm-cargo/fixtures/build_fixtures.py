@@ -35,6 +35,15 @@
 #                         (CVE-2021-32810, critical) and crossbeam-utils
 #                         0.7.2 (#5143)
 #   dtf-lockdeep 1.0.0    the same lockfile, nested at fuzz/Cargo.lock (#5143)
+#   dtf-foreignlock 1.0.0 build = false, no proc-macro; bundles another
+#                         ecosystem's lockfiles as test fixtures and examples
+#                         do: examples/frontend/package-lock.json (locks lodash
+#                         4.17.15), tests/mock/go.mod + go.sum and
+#                         tests/php/composer.lock (#6440)
+#   dtf-foreignbuild 1.0.0  the same files plus a build.rs, which can install
+#                         from them at build time: still graded    (control)
+#   dtf-foreignmacro 1.0.0  the same files, build = false, a proc-macro in the
+#                         legacy [lib] crate-type form: still graded (control)
 # =============================================================================
 import gzip
 import hashlib
@@ -155,7 +164,7 @@ dependencies = [
 """
 
 
-def crate(name, version, readme_line=None, files=()):
+def crate(name, version, readme_line=None, files=(), tail=""):
     toml = (
         "[package]\n"
         f'name = "{name}"\nversion = "{version}"\nedition = "2018"\n'
@@ -163,6 +172,7 @@ def crate(name, version, readme_line=None, files=()):
     )
     if readme_line is not None:
         toml += readme_line + "\n"
+    toml += tail
     top = f"{name}-{version}"
     entries = [(f"{top}/Cargo.toml", toml), (f"{top}/src/lib.rs", "pub fn dtf() {}\n")]
     entries += [(f"{top}/{p}", d) for p, d in files]
@@ -180,6 +190,38 @@ crate("dtf-noreadme", "1.0.0", "readme = false")
 crate("dtf-readmetrue", "1.0.0", "readme = true", [("README.md", "dtf\n")])
 crate("dtf-withlock", "1.0.0", None, [("Cargo.lock", CARGO_LOCK)])
 crate("dtf-lockdeep", "1.0.0", None, [("fuzz/Cargo.lock", CARGO_LOCK.replace("dtf-withlock", "dtf-lockdeep-fuzz"))])
+# #6440: lockfiles of other ecosystems bundled as fixtures/examples. Cargo
+# never installs from them; only a build script or a proc-macro could.
+PACKAGE_LOCK = json.dumps({
+    "name": "frontend", "version": "0.0.0", "lockfileVersion": 3, "requires": True,
+    "packages": {
+        "": {"name": "frontend", "version": "0.0.0", "dependencies": {"lodash": "4.17.15"}},
+        "node_modules/lodash": {
+            "version": "4.17.15",
+            "resolved": "https://registry.npmjs.org/lodash/-/lodash-4.17.15.tgz",
+            "integrity": "sha512-8xOcRHvCjnocdS5cpwXQXVzmmh5e5+saE2QGoeQmbKmRS6J3VQppPOIt0MnmE+4xlZoumy0GPG0D0MVIQbNA1A==",
+        },
+    },
+}, indent=2) + "\n"
+GO_MOD = "module mock\n\ngo 1.17\n\nrequire golang.org/x/crypto v0.0.0-20211117183948-ae814b36b871\n"
+GO_SUM = (
+    "golang.org/x/crypto v0.0.0-20211117183948-ae814b36b871 h1:/pEO3GD/ABYAjuakUS6xSEmmlyVS4kxBNkeA9tLJiTI=\n"
+    "golang.org/x/crypto v0.0.0-20211117183948-ae814b36b871/go.mod h1:IxCIyHEi3zRg3s0A5j5BB6A9Jmi73HwBIUl50j+osU4=\n"
+)
+COMPOSER_LOCK = json.dumps({
+    "content-hash": "0" * 32,
+    "packages": [{"name": "guzzlehttp/guzzle", "version": "6.5.5", "type": "library"}],
+    "packages-dev": [],
+}, indent=2) + "\n"
+FOREIGN = [
+    ("examples/frontend/package-lock.json", PACKAGE_LOCK),
+    ("tests/mock/go.mod", GO_MOD),
+    ("tests/mock/go.sum", GO_SUM),
+    ("tests/php/composer.lock", COMPOSER_LOCK),
+]
+crate("dtf-foreignlock", "1.0.0", "build = false", FOREIGN)
+crate("dtf-foreignbuild", "1.0.0", None, FOREIGN + [("build.rs", "fn main() {}\n")])
+crate("dtf-foreignmacro", "1.0.0", "build = false", FOREIGN, '\n[lib]\ncrate-type = ["proc-macro"]\n')
 emit("/cargo/config.json", json.dumps({"dl": f"{SELF}/cargo/api/v1/crates"}), "application/json")
 
 with open(os.path.join(OUT, "files.tsv"), "w") as f:
