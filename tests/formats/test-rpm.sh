@@ -137,10 +137,8 @@ begin_test "Download .rpm from packages endpoint"
 if curl -sf -H "$(format_auth_header)" \
     -o "${WORK_DIR}/downloaded.rpm" \
     "${BASE_URL}/rpm/${REPO_KEY}/packages/${RPM_FILE}" 2>/dev/null; then
-  if [ -s "${WORK_DIR}/downloaded.rpm" ]; then
+  if assert_same_bytes "${WORK_DIR}/${RPM_FILE}" "${WORK_DIR}/downloaded.rpm" "downloaded .rpm"; then
     pass
-  else
-    fail "downloaded .rpm is empty"
   fi
 else
   fail "package download returned error"

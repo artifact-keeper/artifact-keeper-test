@@ -159,10 +159,8 @@ begin_test "Download .deb from pool"
 if curl -sf -H "$(format_auth_header)" \
     -o "${WORK_DIR}/downloaded.deb" \
     "${BASE_URL}/debian/${REPO_KEY}/pool/${COMPONENT}/${DEB_FILE}" 2>/dev/null; then
-  if [ -s "${WORK_DIR}/downloaded.deb" ]; then
+  if assert_same_bytes "${WORK_DIR}/${DEB_FILE}" "${WORK_DIR}/downloaded.deb" "downloaded .deb"; then
     pass
-  else
-    fail "downloaded .deb is empty"
   fi
 else
   fail "pool download returned error"
