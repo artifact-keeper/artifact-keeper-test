@@ -1,0 +1,30 @@
+# DTF tier manifest: quality-gate-flags  (artifact-keeper#7411)
+# Profile-set: filesystem.
+#
+# THE GAP (#7411)
+#   A quality gate's enforce_on_promotion was stored and never read, so every
+#   enabled gate ran on promotion. Suppressing an issue changed neither the
+#   health row nor the gate. max_high_issues compared every issue below
+#   critical and max_medium_issues the total.
+#
+# THE GATES (FIX: RED on upstream main, GREEN with the #7411 PR)
+#   FIX       a blocking gate the artifact fails, with enforce_on_promotion
+#             off, lets the promotion through (main: 409)
+#   FIX       max_high_issues 0 passes an artifact with no high issue, and
+#             max_medium_issues at the medium count passes it (main: the
+#             medium and low issues fail both)
+#   FIX       suppressing every issue brings total_issues to 0 and passes
+#             max_medium_issues 0 (main: total_issues unchanged, the gate
+#             still fails)
+#   CONTROL   the same gate with enforce_on_promotion on answers 409, and
+#             max_medium_issues 0 fails with rule max_medium_issues before the
+#             suppression
+#
+# Red: upstream main before the #7411 PR. Advisory in dtf-advisory's
+# quality-gate-flags-7411-pending until it merges, then required in dtf-gate.
+#
+# Wall clock: a few seconds once the stack is up.
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+COVERS="7411"
+RATE_LIMIT_ENABLED="false"
