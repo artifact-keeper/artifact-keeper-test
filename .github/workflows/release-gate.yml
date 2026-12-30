@@ -3473,6 +3473,7 @@ jobs:
       # for artifact-keeper#7403).
       # for artifact-keeper#7521).
       # for artifact-keeper#7437).
+      # for artifact-keeper#7401).
       max-parallel: 30
       matrix:
         include:
@@ -4768,6 +4769,13 @@ jobs:
           # dtf-gate.
           - group: oci-remote-upstream-failure-7437-pending
             tiers: oci-remote-upstream-failure
+          # A Remote with scan_on_proxy logs no "cached UNSCANNED" warning for
+          # an npm tarball the gate scans after commit (fail_open,
+          # record_only) or for an npm packument (artifact-keeper#7401, tier
+          # proxy-scan-gap-warning, filesystem + mock-files, under a minute).
+          # Advisory until the backend PR merges, then it moves to dtf-gate.
+          - group: proxy-scan-gap-warning-7401-pending
+            tiers: proxy-scan-gap-warning
           # 1.13.0 PQC (artifact-keeper#6754, A2 of #6728): the TLS provider
           # modes (default aws-lc-rs with X25519MLKEM768 first, AK_TLS_PQ=off,
           # AK_TLS_PROVIDER=ring) against Postgres verify-full, Redis through a
