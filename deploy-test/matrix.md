@@ -696,7 +696,9 @@ image. A tier's RED column is the published image before its fix.
   the scan identity check and the archive extractor read a package with two
   entries at its manifest path differently. Such an archive is now withheld
   (423) under fail_closed with nothing recorded. FIX gate: red on 1.11.8
-  (7 pass / 10 fail), green 17/17 on 1.11.9.
+  (7 pass / 10 fail), green 17/17 on 1.11.9. artifact-keeper#6918 adds npm
+  `dtf-twin`, its `main` packed twice byte for byte (pnpm/pnpm#6193): 200
+  clean with the fix, 423 from 1.11.9 until then.
 - **Wiring:** both join `fixes-1.11.9` (four tiers). Both fixes are on the
   line, so both tiers are cherry-picked onto the test repo's
   `release/1.11.x`.
