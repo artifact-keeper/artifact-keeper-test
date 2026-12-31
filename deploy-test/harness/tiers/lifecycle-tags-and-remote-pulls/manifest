@@ -1,0 +1,39 @@
+# DTF tier manifest: lifecycle-tags-and-remote-pulls
+#   (artifact-keeper#7651, #7673, #7678)
+# Profile-set: filesystem + mock-oci-classify (the OCI upstream for #7673).
+#
+# THE BUGS
+#   #7651  The tag pattern policies matched a container image's `image:tag`
+#          only, so keep `^release-` deleted the release tags as well and
+#          delete `^snapshot-` matched nothing.
+#   #7673  no_downloads_days read download_statistics only. A pull through a
+#          Remote is recorded in proxy_download_statistics, so an image pulled
+#          a moment ago counted as unused.
+#   #7678  A package version was live only while the one file whose checksum
+#          the catalog keeps was live, so deleting that file of a PyPI wheel
+#          and sdist pair dropped the version from the package pages.
+#
+# THE GATES (FIX: RED on 1.13.8, GREEN on 1.13.9)
+#   FIX #7651  over web:{release-2.0,snapshot-9,main}, the previews match 2 for
+#              keep `^release-` (1.13.8: 3), 1 for delete `^snapshot-` (0) and
+#              2 for delete `^(?!release-)` (3); after a live keep run only
+#              release-2.0 is left (1.13.8: nothing)
+#   FIX #7673  of two images cached 40 days ago, only the one without a recent
+#              pull is matched by no_downloads_days 30, on its own and in a
+#              composite policy (1.13.8: both), and a live run keeps the other
+#   FIX #7678  deleting the file the catalog names keeps the version listed and
+#              the package's latest (1.13.8: gone, latest is the older version)
+#   CONTROL    delete `:snapshot-` matches the one snapshot image; the live
+#              no-downloads run removes the image nobody pulled; deleting the
+#              second file of the version removes it from the catalog
+#
+# Previews use disabled policies: the scheduler runs an enabled one within
+# seconds. The live runs assert the rows left, not the count of the call.
+#
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: the mock upstream is on a private subnet.
+# Wall clock: well under a minute once the stack is up.
+COVERS="7651 7673 7678"
+PROFILES="storage.filesystem upstreams.mock-oci-classify"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"

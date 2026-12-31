@@ -3465,8 +3465,8 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 75 legs plus dtf-advisory's 19 (artifact-keeper-test#856; recounted
-      # for the 1.13.7 tiers).
+      # 76 legs plus dtf-advisory's 19 (artifact-keeper-test#856; recounted
+      # for the 1.13.9 tiers).
       max-parallel: 30
       matrix:
         include:
@@ -4439,6 +4439,24 @@ jobs:
           # version is listed in the package catalog (artifact-keeper#7002).
           - group: scan-promotion-1.13.7
             tiers: proxy-scan-gap-warning promotion-uncarried-copy-scanned quality-gate-flags promotion-package-catalog
+          # 1.13.9 tiers, seconds to two minutes each. Tag pattern policies
+          # match an image's tag (artifact-keeper#7651), no_downloads_days
+          # counts pulls through a Remote (artifact-keeper#7673), and a PyPI
+          # version stays listed while one of its files is live
+          # (artifact-keeper#7678; tier lifecycle-tags-and-remote-pulls,
+          # filesystem + mock-oci-classify). A chunked upload records a
+          # revision (artifact-keeper#7653) and its SHA-1 and MD5
+          # (artifact-keeper#7684), a curation rule can be created disabled
+          # (artifact-keeper#7665), and null removes a quality gate threshold
+          # (artifact-keeper#7681; tier chunked-uploads-and-admin-edits,
+          # filesystem). Packages bundled in an npm tarball are graded
+          # (artifact-keeper#7652, bundled Grype), users change their own
+          # display name (artifact-keeper#7666), and TOTP can be turned off
+          # without a local password or by an administrator
+          # (artifact-keeper#7669; tier npm-bundled-scan-and-accounts,
+          # filesystem).
+          - group: fixes-1.13.9
+            tiers: lifecycle-tags-and-remote-pulls chunked-uploads-and-admin-edits npm-bundled-scan-and-accounts
           # 1.13.0 (artifact-keeper#4184, fixtures #4187): POST
           # /api/v1/conda/{repo}/warm fills a Remote's proxy cache from an
           # ingested 1k lockfile (deploy-test/fixtures/conda/gen-channel.sh,
