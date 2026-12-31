@@ -25,6 +25,10 @@
 #   #7614. `exclude_repos` and `exclude_paths` of a migration were accepted
 #   and never read: everything was migrated.
 #
+#   #7687. `include_cached_remote: false` was not read either: the files cached
+#   in a remote source repository were transferred. Fixed, the repository is
+#   created and its files are left out; `true` still transfers them.
+#
 # PRIMITIVES
 #   * profiles/upstreams.mock-artifactory-items.yml mounts
 #     fixtures/mock_artifactory.py: the migration-package-catalog mock plus a
@@ -41,5 +45,5 @@
 PROFILES="storage.filesystem upstreams.mock-artifactory-items"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
-COVERS="7614 7622"
+COVERS="7614 7622 7687"
 UPSTREAM_ALLOW_PRIVATE_IPS="true"

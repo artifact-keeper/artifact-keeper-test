@@ -682,7 +682,13 @@ case "$CMD" in
              maven-virtual-anon-challenge \
              oci-remote-cold-range \
              repo-delete-permission-rules \
-             cargo-large-sparse-index promotion-package-catalog maven-upload-timeout; do
+             cargo-large-sparse-index promotion-package-catalog maven-upload-timeout \
+             lifecycle-tags-and-remote-pulls \
+             chunked-uploads-and-admin-edits \
+             npm-bundled-scan-and-accounts \
+             promotion-policy-and-rules \
+             virtual-members-holds-and-gems \
+             sbom-spdx-validity; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;

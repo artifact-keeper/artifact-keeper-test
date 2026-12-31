@@ -1,0 +1,24 @@
+# DTF tier manifest: sbom-spdx-validity  (artifact-keeper#7683)
+# Profile-set: filesystem; the image's own Grype catalogs the lockfile.
+#
+# THE BUG
+#   The SPDX SBOM of an artifact was not a valid SPDX 2.3 document:
+#   creationInfo.created had fractional seconds and a +00:00 offset, and there
+#   was no DESCRIBES relationship.
+#
+# THE GATES (FIX: RED before the #7683 PR, GREEN with it)
+#   FIX #7683  `created` has the form YYYY-MM-DDThh:mm:ssZ; the document
+#              describes each of its packages; one without packages describes
+#              NOASSERTION (before: fraction and offset, no relationships)
+#   CONTROL    the SBOM is SPDX-2.3 and lists the lockfile's packages; the
+#              CycloneDX SBOM of the same artifact lists them too
+#
+# The rules are checked here, not with the SPDX tools, which would need the
+# network. The environment SBOM uses the same timestamp call; it needs a conda
+# environment and is not covered.
+#
+# Wall clock: about a minute (one scan).
+COVERS="7683"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

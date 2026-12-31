@@ -477,4 +477,48 @@ repository created=${EXC_GEN_ROWS}; want completed, 3/3/0/0, a, c and e, and 0. 
     "$(echo "$EXC_ROW" | jq -c '{status,total_items,completed_items,failed_items,skipped_items,error_message}' 2>/dev/null)"
 fi
 
+# ===========================================================================
+# #7687 - the files a remote repository has cached are optional
+# ===========================================================================
+# The items are counted, not the rows of the target: only the transfer matters.
+REMOTE="dtfmi-remote"
+# migrate_remote TARGET true|false -> sets R_GOT to "<status> <target's type>
+#   <completed>/<failed> <completed items>", R_ROW to the job
+migrate_remote() {
+  local job st=""
+  job="$(jqf "$(aj POST /api/v1/migrations "$(jq -nc --arg cid "$CONN_ID" --arg r "$REMOTE" --arg t "$1" --argjson c "$2" '{
+    source_connection_id: $cid, job_type: "full",
+    config: { include_repos: [$r], repo_mappings: {($r): $t}, include_cached_remote: $c, dry_run: false,
+              conflict_resolution: "overwrite", verify_checksums: true,
+              include_users: false, include_groups: false, include_permissions: false,
+              concurrent_transfers: 1, throttle_delay_ms: 0 }
+  }')")" '.id // empty' '')"
+  if [ -n "$job" ]; then
+    ac POST "/api/v1/migrations/${job}/start" >/dev/null
+    st="$(wait_terminal "$job" 120)"
+  fi
+  R_ROW="$(job_row "$job")"
+  R_GOT="${st:-none} $(psql_ak "SELECT repo_type::text FROM repositories WHERE key = '$1'")"
+  R_GOT="${R_GOT} $(jqf "$R_ROW" '"\(.completed_items)/\(.failed_items)"' '?')"
+  R_GOT="${R_GOT} $(psql_ak "SELECT count(*) FROM migration_items WHERE job_id::text = '${job}' AND item_type = 'artifact' AND status = 'completed'")"
+}
+
+begin_test "CONTROL: #7687 with include_cached_remote the cached file of a remote repository is transferred"
+migrate_remote dtfmi-remote-with true
+if [ "$R_GOT" = "completed remote 1/0 1" ]; then
+  pass
+else
+  fail "status, type of the target, completed/failed, completed items: '${R_GOT}'; want 'completed remote 1/0 1'" \
+    "$(echo "$R_ROW" | head -c 600)"
+fi
+
+begin_test "FIX #7687: without include_cached_remote the remote repository is created and its cached file is left out"
+migrate_remote dtfmi-remote-without false
+if [ "$R_GOT" = "completed remote 0/0 0" ]; then
+  pass
+else
+  fail "status, type of the target, completed/failed, completed items: '${R_GOT}'; want 'completed remote 0/0 0'" \
+    "$(echo "$R_ROW" | head -c 600)"
+fi
+
 end_suite
