@@ -19,6 +19,9 @@
 #     files/ok-1.txt, files/ok-2.txt     migrate cleanly         -> COMPLETED
 #     files/broken.bin                   advertised digest wrong -> FAILED
 #
+#   dtfmi-remote/   (a REMOTE repository, packageType generic)
+#     files/cached.txt                   what it has cached (#7687)
+#
 #   _mock.json      the mock's control document (properties, bad_sha256,
 #                   phantom); see mock_artifactory.py.
 #
@@ -109,6 +112,8 @@ def main(out):
     # not read the second, so the first page has two rows and is not the last.
     for name in "abcde":
         write(os.path.join(out, "dtfmi-oss", "files", f"{name}.txt"), f"dtf 7622 {name}\n".encode())
+    # artifact-keeper#7687: the cache of a remote repository.
+    write(os.path.join(out, "dtfmi-remote", "files", "cached.txt"), b"dtf 7687 cached\n")
     with open(os.path.join(out, "_mock.json"), "w") as fh:
         json.dump(
             {

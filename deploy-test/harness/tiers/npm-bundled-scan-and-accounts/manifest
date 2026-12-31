@@ -1,0 +1,39 @@
+# DTF tier manifest: npm-bundled-scan-and-accounts
+#   (artifact-keeper#7652, #7666, #7669)
+# Profile-set: filesystem; the image's own Grype and vulnerability database.
+#
+# THE BUGS
+#   #7652  The packages an npm tarball bundles under node_modules were not
+#          graded: Grype does not catalog a bare package.json, and the
+#          generated lockfile named only the package itself. The scan was
+#          complete with 0 findings.
+#   #7666  A user could not change their own display name: PATCH
+#          /api/v1/users/{id} is for administrators and there was no PATCH
+#          /api/v1/users/me.
+#   #7669  Disabling TOTP asked for a password an SSO account does not have,
+#          and an administrator had no way to reset another user's TOTP.
+#
+# THE GATES (FIX: RED on 1.13.8, GREEN on 1.13.9)
+#   FIX #7652  a tarball bundling lodash 4.17.4 has lodash findings (1.13.8:
+#              0, complete); one that bundles a package without a package.json
+#              is not reported complete (1.13.8: complete)
+#   FIX #7666  PATCH /users/me sets the trimmed display name (1.13.8: no such
+#              route); it refuses other fields and an SSO account with 400 and
+#              an API token with 403
+#   FIX #7669  an SSO account disables TOTP with the code alone, not with a
+#              wrong one (1.13.8: no password set); an administrator resets
+#              another user's TOTP, which ends that user's sessions and is
+#              audited, and nobody else can (1.13.8: no such route)
+#   CONTROL    the same tarball with an npm-shrinkwrap.json has lodash
+#              findings; a user reads /users/me and may not PATCH
+#              /users/{own id}; an account with a password needs it to disable
+#
+# The tarballs are synthetic package.json files: no npm and no network. The SSO
+# account is a local one switched to auth_provider oidc without a password.
+#
+# RATE_LIMIT_ENABLED=false: sign-ins and TOTP calls in quick succession.
+# Wall clock: about two minutes (three scans, one wait for a new TOTP window).
+COVERS="7652 7666 7669"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

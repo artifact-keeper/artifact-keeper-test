@@ -1,0 +1,46 @@
+# DTF tier manifest: promotion-policy-and-rules
+#   (artifact-keeper#7654, #7691, #7713, #7690, #7692, #7712)
+# Profile-set: filesystem.
+#
+# THE BUGS
+#   #7654  Rejecting a staged artifact wrote a history row nothing read, so
+#          the artifact could still be promoted.
+#   #7691  A promotion read one of the enabled scan policies. Which of two on
+#          a repository was undefined and changed when one was saved again, and
+#          a global policy was ignored next to a repository one.
+#   #7713  block_on_fail refused the download, not the promotion.
+#   #7690  PUT /api/v1/promotion-rules/{id} read `null` as "leave it", so a
+#          criterion could not be removed.
+#   #7692  Without a known license the license policy reported the license as
+#          allowed, and a rule's allowed list was skipped in silence.
+#   #7712  A low finding under max_severity low was not reported: the result
+#          said "none above the policy threshold".
+#
+# THE GATES (FIX: RED on 1.13.8, GREEN on 1.13.9)
+#   FIX #7654  a rejected artifact is refused by the single and the bulk route
+#              (1.13.8: promoted)
+#   FIX #7691  with a high and a critical policy, an artifact with a high
+#              finding is refused whichever policy was saved last, and by a
+#              global policy next to a repository one (1.13.8: promoted)
+#   FIX #7713  an artifact whose scan failed is refused (1.13.8: promoted)
+#   FIX #7690  null removes the five criteria, and the rule no longer refuses
+#              for them (1.13.8: kept)
+#   FIX #7692  an artifact without a known license is PROMOTED with a warning
+#              from the license policy and from a rule, and license-compliance
+#              does not pass (1.13.8: passed, no warning)
+#   FIX #7712  a low finding under max_severity low is PROMOTED with a warning
+#              (1.13.8: no violation)
+#   CONTROL    skip_policy_check and other bytes promote after a rejection; one
+#              critical policy lets a high finding through; the failed scan's
+#              download is 403 and a later completed scan lifts the refusal; an
+#              omitted criterion is kept; a denied license is refused; a medium
+#              finding under max_severity medium warns
+#
+# Scans, findings and SBOMs are rows written to the database: the gates read
+# the stored verdict, and a scanner crash cannot be provoked on demand.
+#
+# Wall clock: a few seconds once the stack is up.
+COVERS="7654 7691 7713 7690 7692 7712"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

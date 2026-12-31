@@ -1,0 +1,36 @@
+# DTF tier manifest: virtual-members-holds-and-gems
+#   (artifact-keeper#7693, #7716, #7682, #7694)
+# Profile-set: filesystem; the image's own Grype and vulnerability database.
+#
+# THE BUGS
+#   #7693  PUT /repositories/{key}/members replaced the full set, so a caller
+#          who reordered the list they were shown removed the members they
+#          cannot see.
+#   #7716  Removing or moving an internal member asked for the read grant that
+#          attaching it needs, so the admin of the virtual repository got 403.
+#   #7682  A scan-policy hold outlived the policy: the download stayed 403
+#          after the policy was disabled or deleted, until a rescan.
+#   #7694  The hosted RubyGems indexes listed every gem as platform `ruby`, and
+#          the quick gemspec was that of an arbitrary variant.
+#
+# THE GATES (FIX: RED on 1.13.8, GREEN on 1.13.9)
+#   FIX #7693  a reorder by a caller who cannot read one member keeps it in
+#              place and does not name it (1.13.8: removed)
+#   FIX #7716  that caller moves and removes an internal member (1.13.8: 403)
+#   FIX #7682  disabling or deleting the only policy that refuses an artifact
+#              releases its hold and the download is 200 (1.13.8: 403)
+#   FIX #7694  the indexes carry arm64-darwin and x86_64-linux and each quick
+#              gemspec is its own variant's (1.13.8: `ruby`, no such platform)
+#   CONTROL    the administrator's PUT is a full replace; attaching an internal
+#              repository without a grant is still 403; a hold stays while
+#              another enabled policy refuses the artifact; a pure Ruby gem is
+#              listed as `ruby`
+#
+# The held packages are synthetic tarballs named lodash 4.17.4, which the
+# bundled database has findings for: no network.
+#
+# Wall clock: about two minutes (two scans).
+COVERS="7693 7716 7682 7694"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
