@@ -21,6 +21,7 @@ BASE="$BASE_URL"
 SFX="${DTF_SLOT}x$(printf '%s' "${RUN_ID##*-}$$" | tr -cd '0-9')"
 R_VER="cu7653-${SFX}"      # generic, versioned
 R_PLAIN="cu7684-${SFX}"    # generic, not versioned
+R_SUM="${R_VER}-sum"
 R_CUR="cu7665-${SFX}"      # rpm, holds the curation packages
 
 setup_workdir
@@ -75,11 +76,11 @@ revision_sha(){
     "$BASE/api/v1/repositories/${R_VER}/download/$1?version=$2" || true)"
   if [ "$c" = 200 ]; then sha_of "$W/rev.bin"; else echo "HTTP ${c}"; fi
 }
-# found <algorithm> <checksum> -> paths in R_PLAIN with that checksum
+# found <algorithm> <checksum> -> paths in R_SUM with that checksum
 found(){
   call GET "/api/v1/search/checksum?algorithm=$1&checksum=$2"
   if [ "$CODE" = 200 ]; then
-    jq -r --arg k "$R_PLAIN" '[.artifacts[] | select(.repository_key == $k) | .path] | sort | join(",")' "$W/out.json"
+    jq -r --arg k "$R_SUM" '[.artifacts[] | select(.repository_key == $k) | .path] | sort | join(",")' "$W/out.json"
   else echo "HTTP ${CODE}"; fi
 }
 
@@ -89,7 +90,7 @@ cleanup(){
   local r
   [ -n "$GATE" ] && call DELETE "/api/v1/quality/gates/${GATE}"
   for r in ${RULES[@]+"${RULES[@]}"}; do call DELETE "/api/v1/curation/rules/${r}"; done
-  for r in "$R_VER" "$R_PLAIN" "$R_CUR"; do call DELETE "/api/v1/repositories/${r}"; done
+  for r in "$R_VER" "$R_PLAIN" "$R_SUM" "$R_CUR"; do call DELETE "/api/v1/repositories/${r}"; done
 }
 setup_failed(){ infra_fail "setup failed: $1" "$(body)"; end_suite; exit 1; }
 
@@ -159,10 +160,14 @@ sha1_of(){ sha1sum "$1" | cut -d' ' -f1; }
 md5_of(){ md5sum "$1" | cut -d' ' -f1; }
 
 begin_test "setup: demo.bin uploaded whole, then replaced in chunks, and new.bin uploaded in chunks"
-put_whole "$R_PLAIN" dir/demo.bin "$W/four" || setup_failed "$UP_ERR"
+# Only a repository with versioning takes other bytes at a path (otherwise 409).
+call POST /api/v1/repositories "$(jq -nc --arg k "$R_SUM" \
+  '{key:$k,name:$k,format:"generic",repo_type:"local",versioning_enabled:true}')"
+case "$CODE" in 2??) ;; *) setup_failed "create ${R_SUM} HTTP ${CODE}" ;; esac
+put_whole "$R_SUM" dir/demo.bin "$W/four" || setup_failed "$UP_ERR"
 WHOLE_SHA1="$(found sha1 "$(sha1_of "$W/four")")"
-put_chunked "$R_PLAIN" dir/demo.bin "$W/five" || setup_failed "$UP_ERR"
-put_chunked "$R_PLAIN" dir/new.bin "$W/one" || setup_failed "$UP_ERR"
+put_chunked "$R_SUM" dir/demo.bin "$W/five" || setup_failed "$UP_ERR"
+put_chunked "$R_SUM" dir/new.bin "$W/one" || setup_failed "$UP_ERR"
 pass
 
 begin_test "CONTROL: #7684 a whole-body upload is found by SHA-1, a chunked one by SHA-256"

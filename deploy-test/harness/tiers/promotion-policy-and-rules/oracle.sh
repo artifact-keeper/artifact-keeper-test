@@ -149,6 +149,8 @@ if [ "$GOT" = "200 1/1" ] && [ "$IN_REL" = dir/free.bin ]; then pass
 else fail "HTTP promoted/failed ${GOT}, copies in the release repository: ${IN_REL}; expected 200 1/1 and dir/free.bin" "$(body)"; fi
 
 begin_test "CONTROL: #7654 skip_policy_check and other bytes at the path are promoted"
+# Only a repository with versioning takes other bytes at a path (otherwise 409).
+psql_x "UPDATE repositories SET versioning_enabled = true WHERE key = '${S}'"
 # Paths of their own: on 1.13.8 the ones above are in the release repository.
 put_file "$S" skip.bin "skip ${SFX}"; A_SKIP="$ART"
 put_file "$S" again.bin "again ${SFX}"; A_AGAIN="$ART"
