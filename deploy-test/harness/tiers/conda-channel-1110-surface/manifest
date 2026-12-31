@@ -7,6 +7,9 @@
 # patch_instructions.json and a channeldata.json, and logs every request).
 #
 # THE FEATURES / BUGS
+# #7619  The bare channel URL /conda/<repo>/ answered 404, so Artifactory's
+#        Test button reported a working channel as broken. Fixed: 200 for a
+#        caller who may read it, no upstream request (1.13.8).
 # #4051  A Remote's repodata.json was not attributable to the upstream
 #        repodata patch generation in effect. Fixed: the response carries
 #        X-Repodata-Patch-Generation = BLAKE2b-256 hex of the upstream
