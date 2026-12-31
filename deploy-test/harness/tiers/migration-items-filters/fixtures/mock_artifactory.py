@@ -12,7 +12,9 @@
 #   {
 #     "properties": { "<repo>/<path>": { "deb.component": ["contrib"], ... } },
 #     "bad_sha256": [ "<repo>/<path>", ... ],
-#     "phantom":    [ "<repo>/<path>", ... ]
+#     "phantom":    [ "<repo>/<path>", ... ],
+#     "unreadable": [ "<repo>/<path>", ... ],
+#     "oss_pages":  { "<repo>": 3 }
 #   }
 #
 #   properties  served by GET /api/storage/{repo}/{path}?properties, the call
@@ -24,6 +26,12 @@
 #               under dists/, which the importer drops unrecorded) in
 #               a repository whose key contains "debian" the importer marks
 #               such an item SKIPPED (cache metadata, eligible on a re-run).
+#   unreadable  a file the migration account may not read: Artifactory applies
+#               .limit() first and then leaves such rows out, so the page is
+#               short although more rows follow (artifact-keeper#7622).
+#   oss_pages   this repository answers like Artifactory OSS: .sort() is
+#               refused, and a page holds at most the given number of rows, so
+#               a handful of files spans several pages.
 #
 # Endpoints (unchanged from the sibling mock):
 #   GET  /api/system/ping, /api/system/version, /api/repositories
@@ -44,7 +52,7 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("MOCK_PORT", "80"))
-SPEC = os.environ.get("MOCK_REPOS", "dtfmi-debian:debian,dtfmi-gen:generic")
+SPEC = os.environ.get("MOCK_REPOS", "dtfmi-debian:debian,dtfmi-gen:generic,dtfmi-oss:generic")
 ROOT = os.path.realpath(os.environ.get("MOCK_CATALOG_DIR", "/srv/catalog"))
 
 REPOS = {}
@@ -75,6 +83,8 @@ def control():
         "properties": doc.get("properties") or {},
         "bad_sha256": set(doc.get("bad_sha256") or []),
         "phantom": list(doc.get("phantom") or []),
+        "unreadable": set(doc.get("unreadable") or []),
+        "oss_pages": doc.get("oss_pages") or {},
     }
 
 
@@ -209,7 +219,18 @@ class Handler(BaseHTTPRequestHandler):
         offset = int(off_m.group(1)) if off_m else 0
         limit = int(lim_m.group(1)) if lim_m else 1000
 
+        ctl = control()
+        if repo in ctl["oss_pages"]:
+            if ".sort(" in body:
+                return self._send(
+                    400,
+                    "Failed to parse query: Sorting is not supported by AQL in the open source version\n",
+                    "text/plain",
+                )
+            limit = min(limit, ctl["oss_pages"][repo])
+
         rows = entries(repo)[offset : offset + limit] if repo in REPOS else []
+        rows = [r for r in rows if f"{repo}/{r['path']}/{r['name']}" not in ctl["unreadable"]]
         return self._send(
             200,
             {
