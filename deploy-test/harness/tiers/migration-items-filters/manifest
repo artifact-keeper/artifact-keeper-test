@@ -22,6 +22,9 @@
 #   the account cannot read, so the rest of the repository was never listed,
 #   and nothing was recorded as failed or skipped.
 #
+#   #7614. `exclude_repos` and `exclude_paths` of a migration were accepted
+#   and never read: everything was migrated.
+#
 # PRIMITIVES
 #   * profiles/upstreams.mock-artifactory-items.yml mounts
 #     fixtures/mock_artifactory.py: the migration-package-catalog mock plus a
@@ -38,5 +41,5 @@
 PROFILES="storage.filesystem upstreams.mock-artifactory-items"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
-COVERS="7622"
+COVERS="7614 7622"
 UPSTREAM_ALLOW_PRIVATE_IPS="true"
