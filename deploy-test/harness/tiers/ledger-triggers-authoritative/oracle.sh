@@ -143,6 +143,42 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# #7602: a manifest row carries the size of the whole image, once per tag. The
+# breakdown summed those rows, so a container repository could look larger than
+# the registry. #7603: service accounts were counted as users.
+# ---------------------------------------------------------------------------
+begin_test "FIX #7602: the storage breakdown counts an image under two tags once and adds up to /admin/stats"
+DREPO="ledgeroci$SUF"
+mkrepo "$DREPO" docker >/dev/null
+DRID=$(repo_id "$DREPO" || true)
+psql_q "INSERT INTO oci_blobs (repository_id, digest, size_bytes, storage_key)
+        VALUES ('$DRID', 'sha256:bd$SUF', 7000003, 'oci-blobs/bd$SUF');" >/dev/null || true
+psql_q "INSERT INTO artifacts (repository_id, path, name, size_bytes, checksum_sha256, content_type, storage_key)
+        SELECT '$DRID', 'app/' || t, 'app', 7000008, repeat('d',64), 'application/vnd.oci.image.manifest.v1+json', 'oci-manifests/sha256:$SUF'
+          FROM unnest(ARRAY['v1', 'latest']) t;" >/dev/null || true
+BD=$(curl -s --max-time 30 "${AUTH[@]}" "$BASE/api/v1/admin/analytics/storage/breakdown" || true)
+ROW=$(jqr ".[] | select(.repository_key == \"$DREPO\") | \"\(.artifact_count) \(.storage_bytes)\"" <<<"$BD" || true)
+SUMB=$(jqr 'map(.storage_bytes + .proxy_storage_bytes) | add' <<<"$BD" || true)
+TOTAL=$(curl -s --max-time 30 "${AUTH[@]}" "$BASE/api/v1/admin/stats" | jqr '.total_storage_bytes' || true)
+if [ "$ROW" = "2 7000003" ] && [ -n "$SUMB" ] && [ "$SUMB" = "$TOTAL" ]; then
+  pass
+else
+  fail "the image has 7000003 stored bytes under 2 tags; the breakdown says [$ROW], its sum is $SUMB and the total $TOTAL"
+fi
+
+begin_test "FIX #7603: total_users counts people, not service accounts"
+psql_q "INSERT INTO users (username, email, auth_provider, is_service_account)
+        VALUES ('svc-$SUF', 'svc-$SUF@example.invalid', 'local', true);" >/dev/null || true
+PEOPLE=$(psql_q "SELECT count(*) FROM users WHERE NOT is_service_account;" | tr -d '[:space:]' || true)
+EVERY=$(psql_q "SELECT count(*) FROM users;" | tr -d '[:space:]' || true)
+USERS=$(curl -s --max-time 30 "${AUTH[@]}" "$BASE/api/v1/admin/stats" | jqr '.total_users' || true)
+if [ -n "$PEOPLE" ] && [ "${EVERY:-0}" -gt "$PEOPLE" ] && [ "$USERS" = "$PEOPLE" ]; then
+  pass
+else
+  fail "total_users is $USERS; there are $PEOPLE people among $EVERY rows"
+fi
+
+# ---------------------------------------------------------------------------
 # #3094: /admin/stats reported four counts with a COUNT(*) over the whole of
 # artifacts, proxy_cache_artifacts, download_statistics and
 # proxy_download_statistics on every call, so its cost grew with the
