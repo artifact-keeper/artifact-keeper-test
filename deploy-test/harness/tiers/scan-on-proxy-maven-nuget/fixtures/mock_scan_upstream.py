@@ -65,6 +65,7 @@
 #       http 0.12.0         (GHSA-4rgh-jx4f-qfcq, medium)
 #       dtf_scanclean 1.0.0
 #       dtf_scanliar 2.0.0  (pubspec.yaml declares 1.0.0)
+#       dtf_scanlong, dtf_scanlongvuln 1.0.0  (paths over 99 bytes, #7281)
 #   Conan v2 (upstream base http://<self>/conan)                #4108
 #     v2/conans/<name>/<v>/_/_/revisions/<rrev>/files/<file>
 #       dtfvuln 1.0.0   conan_sources.tgz ships a conanfile.txt requiring
@@ -456,6 +457,53 @@ def add_pub(name, version, declared=None):
 add_pub("http", "0.12.0")
 add_pub("dtf_scanclean", "1.0.0")
 add_pub("dtf_scanliar", "2.0.0", declared="1.0.0")
+
+
+# `dart pub publish` puts a path of 100 bytes or more into a long-name record
+# (type L) and the first 99 bytes of it into the file's own header. The version
+# field of its headers is "0 ", not "00", so a reader that insists on the magic
+# of ustar takes the record for a file (artifact-keeper#7281).
+def pub_written_tar_gz(entries):
+    def member(name, kind, data):
+        head = bytearray(512)
+
+        def put(at, value):
+            head[at : at + len(value)] = value
+
+        put(0, name)
+        put(100, b"    644 ")
+        put(108, b"      0 " * 2)
+        put(124, b"%11o %11o " % (len(data), 0))
+        put(148, b" " * 8)
+        put(156, kind)
+        put(257, b"ustar\x000 ")
+        put(148, b"%7o " % sum(head))
+        return bytes(head) + data + b"\0" * (-len(data) % 512)
+
+    out = b""
+    for name, data in entries:
+        name, data = name.encode(), data.encode()
+        if len(name) > 99:
+            out += member(b"././@LongLink", b"L", name)
+        out += member(name[:99], b"0", data)
+    return gzip.compress(out + b"\0" * 1024, mtime=0)
+
+
+def add_pub_long(name, nested):
+    deep = "example/ios/" + "d" * 90
+    FILES[f"pub/packages/{name}/versions/1.0.0.tar.gz"] = pub_written_tar_gz(
+        [
+            ("pubspec.yaml", f"name: {name}\nversion: 1.0.0\ndescription: dtf scan fixture\n"),
+            (f"{deep}/a.plist", "a"),
+            (f"{deep}/b.plist", "b"),
+            (f"{deep}/pubspec.yaml", nested),
+        ]
+    )
+
+
+add_pub_long("dtf_scanlong", "name: dtf_example\nversion: 1.0.0\n")
+# Only the file with the long path holds what an advisory names.
+add_pub_long("dtf_scanlongvuln", "name: http\nversion: 0.12.0\n")
 
 
 # ----------------------------------------------------------------- Conan
