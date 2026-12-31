@@ -33,9 +33,15 @@
 #
 # RED on main d2d5f22a for the two FIX #4182 rows: 500s from EMFILE at the
 # container's 1,024-descriptor soft limit, and 503s no metric counted. GREEN
-# for them on artifact-keeper#6610. The other rows (installs, p99, RSS) are a
-# performance gate that stays red until #6607 lands; they turn red on any later
-# regression in package-route cost, connection budget or fleet success.
+# for them on artifact-keeper#6610.
+#
+# THE CLIENT is pixi 0.87.0. pixi 0.81 has no working download limit: it puts
+# tens of thousands of requests in flight, the backend sheds them and the
+# installs fail, which kept this tier red whatever the backend did. On backend
+# 1.13.7, same machine: 0.81.0 0/24 and 21/24 installs (57,495 and 10,820
+# 503s); 0.82.1, 0.83.0, 0.84.2 and 0.87.0 (twice) 24/24, no 503, p99 below
+# 70 ms. How the backend treats such a client is artifact-keeper#6607;
+# FLEET_PIXI_IMAGE=ghcr.io/prefix-dev/pixi:0.81.0 reproduces it.
 # RATE_LIMIT_ENABLED=false: 24 installers share one source address.
 PROFILES="storage.filesystem proxy.stock-caddy limits.reference-pod"
 ORACLE="oracle.sh"
