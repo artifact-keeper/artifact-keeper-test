@@ -98,16 +98,19 @@ fi
 # =============================================================================
 # Keep-alive
 # =============================================================================
+# The probe counts every connection the backend accepts, also those of the
+# image's own HEALTHCHECK (one every 30 s). The client's count is the strict
+# one; the backend's has room for a few that are not the client's.
 begin_test "keep-alive direct: 1,000 package GETs at 50 in parallel open at most 50 connections to the backend"
 a0="$(accepted)"
 res="$(ccurl -s -Z --parallel-max 50 -K /w/direct.cfg -w '%{http_code} %{num_connects}\n')"
 a1="$(accepted)"
 ok=$(printf '%s\n' "$res" | grep -c '^200 '); con=$(printf '%s\n' "$res" | awk '{s += $2} END {print s + 0}')
 echo "  measured: direct ${ok}/1000 200, client connects ${con}, backend accepted $(( a1 - a0 ))"
-if [ "$ok" = 1000 ] && [ "$con" -le 50 ] && [ $(( a1 - a0 )) -le 50 ]; then
+if [ "$ok" = 1000 ] && [ "$con" -le 50 ] && [ $(( a1 - a0 )) -le 55 ]; then
   pass "1000 x 200 over ${con} connections; backend accepted $(( a1 - a0 ))"
 else
-  fail "${ok}/1000 200, ${con} client connects (want <= 50), backend accepted $(( a1 - a0 )) (want <= 50)"
+  fail "${ok}/1000 200, ${con} client connects (want <= 50), backend accepted $(( a1 - a0 )) (want <= 55)"
 fi
 
 # Caddy's upstream pool keeps a bounded number of idle connections, so a burst
