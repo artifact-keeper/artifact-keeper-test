@@ -17,6 +17,11 @@
 #   layout made the letter the component. apt then saw the package in the
 #   wrong `dists/<dist>/<component>/binary-<arch>/Packages`.
 #
+#   #7622. The importer took a page shorter than its limit for the end of the
+#   listing. Artifactory applies the limit first and then leaves out the rows
+#   the account cannot read, so the rest of the repository was never listed,
+#   and nothing was recorded as failed or skipped.
+#
 # PRIMITIVES
 #   * profiles/upstreams.mock-artifactory-items.yml mounts
 #     fixtures/mock_artifactory.py: the migration-package-catalog mock plus a
@@ -33,4 +38,5 @@
 PROFILES="storage.filesystem upstreams.mock-artifactory-items"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
+COVERS="7622"
 UPSTREAM_ALLOW_PRIVATE_IPS="true"
