@@ -9,6 +9,8 @@ set -uo pipefail
 
 # shellcheck source=/dev/null
 source "$COMMON_SH"
+# shellcheck source=/dev/null
+source "${DTF_DIR}/harness/lib/migration_reuse.sh"
 # common.sh turns on errexit; a failing client command is an observation here.
 set +e
 
@@ -37,6 +39,9 @@ run_job() { # CONFLICT -> job id once terminal
     config: { include_repos: [$repo], dry_run: false, conflict_resolution: $cr,
               verify_checksums: true, include_users: false, include_groups: false,
               include_permissions: false, concurrent_transfers: 1, throttle_delay_ms: 0 } }')"
+  if [ "${2:-}" = approve ]; then
+    body="$(dtf_approve_migration_rerun aj "$body" "$SRC_REPO")" || return 1
+  fi
   id="$(jqf "$(aj POST /api/v1/migrations "$body")" '.id // empty' '')"
   [ -n "$id" ] || return 0
   aj POST "/api/v1/migrations/${id}/start" >/dev/null
@@ -146,8 +151,19 @@ micromamba create -y -p /tmp/env-csub --no-rc --override-channels -c 'http://bac
 if grep -q "DTF-CSUB-NA-${SUF}" "$WORK/mm.log"; then pass
 else fail "#6532: micromamba could not install dtfsubna from ${DEST}" "$(tail -c 800 "$WORK/mm.log")"; fi
 
+begin_test "BOUNDARY: an unapproved rerun cannot reuse the Conda destination (#7615)"
+DENIED="$(run_job skip)"
+if [ -n "$DENIED" ] && aj GET "/api/v1/migrations/$DENIED" \
+    | jq -e '.status == "failed" and (.error_summary | contains("reuse approval"))
+             and .completed_items == 0' >/dev/null \
+    && [ "$(live_rows "$NA_PKG")" = 1 ] && [ "$(live_rows "$L64_PKG")" = 1 ]; then
+  pass
+else
+  fail "unapproved destination reuse was not refused before transfer" "job=$DENIED"
+fi
+
 begin_test "CONTROL: a second run (conflict skip) leaves one live row per package"
-JOB2="$(run_job skip)"
+JOB2="$(run_job skip approve)"
 ROW2="$(aj GET "/api/v1/migrations/${JOB2}")"
 nna="$(live_rows "$NA_PKG")"; nl="$(live_rows "$L64_PKG")"
 st2="$(jqf "$ROW2" '.status // "?"' '?')"

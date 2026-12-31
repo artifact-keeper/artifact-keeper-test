@@ -30,7 +30,7 @@
 #   (CONTROL) both images: the migration completes 2 of 2 into a conda_native
 #             repository; a second run of the same job (conflict
 #             `skip`) leaves exactly one live row per package.
-COVERS="6532"
+COVERS="6532 7615"
 PROFILES="storage.filesystem upstreams.mock-artifactory-conda client.conda"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
