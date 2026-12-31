@@ -1,0 +1,3 @@
+PROFILES="storage.filesystem limits.registry limits.registry-exempt"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="true"

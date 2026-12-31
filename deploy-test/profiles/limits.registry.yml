@@ -1,0 +1,7 @@
+# Only the registry tiers opt in. Keep interactive login settings unchanged.
+services:
+  backend:
+    environment:
+      RATE_LIMIT_REGISTRY_PER_MIN: "2"
+      RATE_LIMIT_REGISTRY_PER_IP_PER_MIN: "2"
+      RATE_LIMIT_WINDOW_SECS: "60"

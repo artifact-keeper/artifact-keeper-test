@@ -122,6 +122,12 @@ else
        "A token exchange must not spend the interactive login bucket (#4558)."
 fi
 
+# Spend the two registry budgets before the availability checks. This
+# must not consume the login or token buckets.
+# shellcheck source=/dev/null
+source "$(dirname "$0")/registry.sh"
+registry_checks enabled
+
 # ---------------------------------------------------------------------------
 # Half A — the login limiter must engage (429) on repeated failed logins.
 # ---------------------------------------------------------------------------
