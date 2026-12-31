@@ -151,7 +151,7 @@ micromamba create -y -p /tmp/env-csub --no-rc --override-channels -c 'http://bac
 if grep -q "DTF-CSUB-NA-${SUF}" "$WORK/mm.log"; then pass
 else fail "#6532: micromamba could not install dtfsubna from ${DEST}" "$(tail -c 800 "$WORK/mm.log")"; fi
 
-begin_test "BOUNDARY: an unapproved rerun cannot reuse the Conda destination (#7615)"
+begin_test "FIX #7615: an unapproved rerun cannot reuse the Conda destination"
 DENIED="$(run_job skip)"
 if [ -n "$DENIED" ] && aj GET "/api/v1/migrations/$DENIED" \
     | jq -e '.status == "failed" and (.error_summary | contains("reuse approval"))
