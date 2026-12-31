@@ -42,7 +42,7 @@
 #
 # Stdlib only, single file, stock python image.
 #   MOCK_PORT          listen port (default 80)
-#   MOCK_REPOS         `key:packageType[,key:packageType...]`
+#   MOCK_REPOS         `key:packageType[:LOCAL|REMOTE][,...]` (default LOCAL)
 #   MOCK_CATALOG_DIR   root holding one directory per repository key
 # =============================================================================
 import hashlib
@@ -52,7 +52,7 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("MOCK_PORT", "80"))
-SPEC = os.environ.get("MOCK_REPOS", "dtfmi-debian:debian,dtfmi-gen:generic,dtfmi-oss:generic")
+SPEC = os.environ.get("MOCK_REPOS", "dtfmi-debian:debian,dtfmi-gen:generic,dtfmi-oss:generic,dtfmi-remote:generic:REMOTE")
 ROOT = os.path.realpath(os.environ.get("MOCK_CATALOG_DIR", "/srv/catalog"))
 
 REPOS = {}
@@ -60,8 +60,8 @@ for part in SPEC.split(","):
     part = part.strip()
     if not part:
         continue
-    key, _, ptype = part.partition(":")
-    REPOS[key] = ptype or "generic"
+    key, ptype, rtype = (part + "::").split(":")[:3]
+    REPOS[key] = (ptype or "generic", rtype or "LOCAL")
 
 os.makedirs(ROOT, exist_ok=True)
 for key in REPOS:
@@ -176,12 +176,12 @@ class Handler(BaseHTTPRequestHandler):
                 [
                     {
                         "key": key,
-                        "type": "LOCAL",
+                        "type": rtype,
                         "packageType": ptype,
                         "url": f"http://mock-artifactory/{key}",
                         "description": f"DTF migration-items-filters fixture ({ptype})",
                     }
-                    for key, ptype in REPOS.items()
+                    for key, (ptype, rtype) in REPOS.items()
                 ],
             )
         if path.startswith("/api/storage/"):

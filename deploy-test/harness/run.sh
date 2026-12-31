@@ -685,7 +685,10 @@ case "$CMD" in
              cargo-large-sparse-index promotion-package-catalog maven-upload-timeout \
              lifecycle-tags-and-remote-pulls \
              chunked-uploads-and-admin-edits \
-             npm-bundled-scan-and-accounts; do
+             npm-bundled-scan-and-accounts \
+             promotion-policy-and-rules \
+             virtual-members-holds-and-gems \
+             sbom-spdx-validity; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;

@@ -4454,9 +4454,19 @@ jobs:
           # display name (artifact-keeper#7666), and TOTP can be turned off
           # without a local password or by an administrator
           # (artifact-keeper#7669; tier npm-bundled-scan-and-accounts,
-          # filesystem).
+          # filesystem). A promotion honours a rejection
+          # (artifact-keeper#7654), every enabled scan policy (#7691) and
+          # block_on_fail (#7713), warns about an unknown license (#7692) and
+          # low findings (#7712), and null removes a rule criterion (#7690;
+          # tier promotion-policy-and-rules, filesystem). A member update of a
+          # virtual keeps hidden members (#7693) and needs no grant on attached
+          # ones (#7716), a policy change releases scan-policy holds (#7682,
+          # bundled Grype), and hosted gems keep their platform (#7694; tier
+          # virtual-members-holds-and-gems, filesystem). An SPDX SBOM has a
+          # valid timestamp and DESCRIBES (#7683; tier sbom-spdx-validity,
+          # filesystem). #7687 is in migration-items-filters.
           - group: fixes-1.13.9
-            tiers: lifecycle-tags-and-remote-pulls chunked-uploads-and-admin-edits npm-bundled-scan-and-accounts
+            tiers: lifecycle-tags-and-remote-pulls chunked-uploads-and-admin-edits npm-bundled-scan-and-accounts promotion-policy-and-rules virtual-members-holds-and-gems sbom-spdx-validity
           # 1.13.0 (artifact-keeper#4184, fixtures #4187): POST
           # /api/v1/conda/{repo}/warm fills a Remote's proxy cache from an
           # ingested 1k lockfile (deploy-test/fixtures/conda/gen-channel.sh,
