@@ -48,7 +48,7 @@ SUMMARY="${HERE}/fixtures/fleet_summary.py"
 REPORT="${DTF_DIR}/../scripts/conda-scale-report.sh"
 BACKEND_CTR="ak-dtf${DTF_SLOT}-backend"
 NET="ak-dtf${DTF_SLOT}-net"
-PIXI_IMAGE="${FLEET_PIXI_IMAGE:-ghcr.io/prefix-dev/pixi:0.81.0}"
+PIXI_IMAGE="${FLEET_PIXI_IMAGE:-ghcr.io/prefix-dev/pixi:0.87.0}"
 CONDA_IMAGE="${FLEET_CONDA_IMAGE:-condaforge/miniforge3:25.11.0-1}"
 MAMBA_IMAGE="${FLEET_MAMBA_IMAGE:-mambaorg/micromamba:2.0}"
 FLEET_RUNS="${FLEET_RUNS:-F3}"
@@ -303,8 +303,8 @@ assert_run() {
   fi
 
   # pixi 0.81 opens one connection per package against any server, a plain
-  # keep-alive static server included (measured for #4183), so for pixi the
-  # row is reported; conda and micromamba keep theirs and are asserted.
+  # keep-alive static server included (measured for #4183), and 0.87 still opens 2,675 to 2,947 for 3,000
+  # packages here, so for pixi the row is reported; conda and micromamba keep theirs and are asserted.
   local kcheck="$check"; [ "$cl" = pixi ] && kcheck=note
   begin_test "${r} (#4183): each installer reuses its connections (<= ${GATE_OPENS} TCP connects for $(S "$r" .run.packages) packages)"
   local omax; omax="$(S "$r" .installer_active_opens.max)"
