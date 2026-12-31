@@ -1,0 +1,6 @@
+# Only used by the custom-ca-rotation tier when strict mode is requested.
+services:
+  backend:
+    environment:
+      AK_FIPS_MODE: strict
+      DATA_ENCRYPTION_KEY: "${DTF_CA_TEST_KEY:-}"

@@ -22,7 +22,26 @@ backend_instance() {
   docker inspect -f '{{.Id}} {{.State.StartedAt}}' "ak-dtf${DTF_SLOT}-backend"
 }
 
+# The setting alone is not evidence. Older backends ignore AK_FIPS_MODE.
+# Match the crypto health report in artifact-keeper#5600 and fail closed
+# if a future backend changes that contract.
+require_strict_fips() {
+  [ "${AK_FIPS_MODE:-off}" = strict ] || return 0
+  begin_test "CONTROL: strict FIPS is active $1"
+  if curl -fsS -m 8 "${BASE_URL}/healthz" | jq -es '
+      length == 1 and (.[0].crypto |
+        .mode == "strict" and .fips_build == true and
+        .fips_module_active == true and .violations == [])
+    ' >/dev/null; then
+    pass
+  else
+    infra_fail "Strict FIPS requested but backend did not confirm an active FIPS build and module with zero violations"
+    end_suite
+  fi
+}
+
 begin_suite "custom-ca-rotation"
+require_strict_fips "before CA rotation"
 
 begin_test "CONTROL: mounted CA A initially trusts the scanner"
 if ! STARTED="$(backend_instance)" || ! wait_until "CA A trusted" "$BOUND" scanner_healthy; then
@@ -78,4 +97,5 @@ else
   fail "Scanner still unavailable with CA B or the backend restarted"
 fi
 
+require_strict_fips "after CA rotation"
 end_suite

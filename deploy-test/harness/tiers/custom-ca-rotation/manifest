@@ -5,3 +5,19 @@
 PROFILES="storage.filesystem scanners.mock-ca-rotation"
 ORACLE="oracle.sh"
 COVERS="5193"
+
+# Use a fresh data key only for the disposable strict-mode deployment.
+# AK_FIPS_MODE is the runtime selector agreed in artifact-keeper#6728.
+if [ "${FIPS_MODE:-}" = strict ] && [ "${AK_FIPS_MODE:-off}" != strict ]; then
+  echo "Use AK_FIPS_MODE=strict to request strict CA rotation validation" >&2
+  exit 4
+fi
+case "${AK_FIPS_MODE:-off}" in
+  off) ;;
+  strict)
+    PROFILES+=" scanners.mock-ca-rotation-strict"
+    DTF_CA_TEST_KEY="$(openssl rand -base64 32)" || exit 4
+    export DTF_CA_TEST_KEY
+    ;;
+  *) echo "custom-ca-rotation expects AK_FIPS_MODE=off or strict" >&2; exit 4 ;;
+esac
