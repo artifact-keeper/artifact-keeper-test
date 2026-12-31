@@ -503,4 +503,50 @@ else
   fail "token scope or visibility leak" "member URL with SV token HTTP ${st_h}: $(head -c 150 "$WORK/hp_tok.json"); anonymous SV HTTP ${st_a}"
 fi
 
+# =============================================================================
+# #7619 the bare channel URL, which Artifactory's Test button requests
+# =============================================================================
+root_state() { # root_state URL_PATH [curl args...] -> "<GET status>/<HEAD status>"
+  local p="$1" g h; shift
+  g="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$@" "${BASE_URL}${p}" 2>/dev/null || echo 000)"
+  h="$(curl -s --max-time 30 -I -o /dev/null -w '%{http_code}' "$@" "${BASE_URL}${p}" 2>/dev/null || echo 000)"
+  echo "${g}/${h}"
+}
+
+begin_test "FIX #7619: GET and HEAD on the bare channel URL answer 200 for a hosted, Remote and Virtual channel, without asking the upstream"
+before="$(docker logs "$MOCK_CTR" 2>&1 | grep -cE '"?(GET|HEAD) ' || true)"
+got=""
+for k in "$H" "$R" "$V"; do for slash in "/" ""; do got+="$(root_state "/conda/${k}${slash}") "; done; done
+after="$(docker logs "$MOCK_CTR" 2>&1 | grep -cE '"?(GET|HEAD) ' || true)"
+if [ "$got" = "200/200 200/200 200/200 200/200 200/200 200/200 " ] && [ "$after" = "$before" ]; then
+  pass
+else
+  fail "the bare channel URL is not answered" "GET/HEAD for hosted, Remote, Virtual (with and without slash): ${got}; upstream requests ${before}->${after}"
+fi
+
+begin_test "FIX #7619: a private channel's bare URL answers 200 with a token (Basic password or in the URL) and 401 without"
+with_basic="$(root_state "/conda/${SV}/" -u "token:${SA_TOKEN}")"
+in_url="$(root_state "/conda/t/${SA_TOKEN}/${SV}/")"
+rattler="$(root_state "/t/${SA_TOKEN}/conda/${SV}/")"
+anon="$(root_state "/conda/${SV}/")"
+if [ "$with_basic" = "200/200" ] && [ "$in_url" = "200/200" ] && [ "$rattler" = "200/200" ] && [ "$anon" = "401/401" ]; then
+  pass
+else
+  fail "the bare URL of a private channel is wrong" "Basic ${with_basic}; /conda/t/ ${in_url}; /t/ ${rattler}; anonymous ${anon}"
+fi
+
+begin_test "FIX #7621: the bare repository URL answers 200 for other formats too"
+got=""
+for spec in npm:npm maven:maven pypi:pypi helm:helm nuget:nuget rubygems:gems debian:debian generic:general; do
+  k="root-${spec%%:*}-${SUF}"
+  create_repo "$k" "${spec%%:*}" local || got+="create ${k} failed; "
+  st="$(root_state "/${spec#*:}/${k}/")"
+  [ "$st" = "200/200" ] || got+="${spec%%:*} ${st}; "
+done
+if [ -z "$got" ]; then pass; else fail "the bare URL is not answered" "GET/HEAD: ${got}"; fi
+
+begin_test "CONTROL #7619: the bare URL of an unknown channel does not answer 200"
+st="$(root_state "/conda/no-such-channel-${SUF}/" -H "$(auth_header)")"
+if [ "$st" = "404/404" ]; then pass; else fail "unknown channel" "GET/HEAD ${st}"; fi
+
 end_suite
