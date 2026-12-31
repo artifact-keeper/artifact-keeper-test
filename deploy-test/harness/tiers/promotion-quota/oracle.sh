@@ -39,7 +39,7 @@ else
   exit 1
 fi
 
-begin_test "an over-quota promotion is refused without a destination row"
+begin_test "FIX #6978: an over-quota promotion is refused without a destination row"
 status=$(promote)
 rows=$(target_rows)
 if [[ "$status" == 403 && "$rows" == 0 ]] && grep -q QUOTA_EXCEEDED "$out"; then
@@ -50,9 +50,9 @@ fi
 
 begin_test "retry into the same destination with room for the copy"
 if sql "UPDATE repositories SET quota_bytes=65536 WHERE key='$dst'" &&
-   [[ $(promote) == 2?? && $(target_rows) == 1 ]] &&
+   [[ $(promote) == 2?? ]] && [[ $(target_rows) == 1 ]] &&
    curl -fsS --max-time 60 -H "$(auth_header)" -o "$WORK_DIR/copy" \
-     "$BASE_URL/api/v1/repositories/$dst/artifacts/object.bin" &&
+     "$BASE_URL/api/v1/repositories/$dst/download/object.bin" &&
    cmp -s "$payload" "$WORK_DIR/copy"; then
   pass "one byte-identical copy"
 else

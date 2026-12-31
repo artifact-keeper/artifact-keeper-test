@@ -2,3 +2,4 @@
 PROFILES="storage.filesystem"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
+COVERS="6978"
