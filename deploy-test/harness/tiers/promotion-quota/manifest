@@ -1,0 +1,4 @@
+# Destination quota admission for promoted copies (#6978).
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
