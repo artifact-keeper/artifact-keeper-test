@@ -57,6 +57,8 @@ CON_V="sopb-conv-${SUF}"     # Conan Virtual over CON_M
 PUB_VULN="packages/http/versions/0.12.0.tar.gz"
 PUB_CLEAN="packages/dtf_scanclean/versions/1.0.0.tar.gz"
 PUB_LIAR="packages/dtf_scanliar/versions/2.0.0.tar.gz"
+PUB_LONG="packages/dtf_scanlong/versions/1.0.0.tar.gz"
+PUB_LONG_VULN="packages/dtf_scanlongvuln/versions/1.0.0.tar.gz"
 RREV="0123456789abcdef0123456789abcdef"
 con_file() { echo "v2/conans/$1/1.0.0/_/_/revisions/${RREV}/files/$2"; }
 CON_VULN="$(con_file dtfvuln conan_sources.tgz)"
@@ -223,6 +225,25 @@ if [ "$s1" = "403/scan_blocked" ] && [ "$ST/$SCAN" = "200/clean" ]; then
   pass
 else
   fail "vulnerable=${s1} clean=${ST}/${SCAN}"
+fi
+
+# #7281 (1.13.8): before it both were 423 scan_identity_unestablished.
+begin_test "FIX #7281: a package with paths over 99 bytes, as dart pub publish writes them, is served 200 clean"
+pull "${D}/${PUB}/${PUB_LONG}"
+d=$(golden_sha "pub/${PUB_LONG}")
+if [ -n "$d" ] && [ "$ST/$SCAN" = "200/clean" ] && [ "$BSHA" = "$d" ]; then
+  pass
+else
+  fail "status=${ST} scan='${SCAN}' body=$(snippet) golden='${d}'"
+fi
+
+begin_test "FIX #7281: a vulnerable package named only in a file with such a path is found: 403 scan_blocked"
+pull "${D}/${PUB}/${PUB_LONG_VULN}"
+d=$(golden_sha "pub/${PUB_LONG_VULN}")
+if [ -n "$d" ] && [ "$ST" = "403" ] && [ "$(body_err)" = "scan_blocked" ] && [ "$(verdict_of "$d")" = "vulnerable" ]; then
+  pass
+else
+  fail "status=${ST} scan='${SCAN}' body=$(snippet) verdict='$(verdict_of "$d")'"
 fi
 
 # ---------------------------------------------------------------------------
