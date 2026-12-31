@@ -446,4 +446,35 @@ else
     "$(echo "$OSS_ROW" | jq -c '{status,total_items,completed_items,failed_items,skipped_items,error_message}' 2>/dev/null)"
 fi
 
+# ===========================================================================
+# #7614 - excluded repositories and paths are left out
+# ===========================================================================
+# Two repositories are included under new names; exclude_repos takes one of them
+# out again and exclude_paths takes one file out of the other.
+begin_test "FIX #7614: a migration leaves out the excluded repository and the excluded path"
+EXC="dtfmi-exc-oss"; EXC_GEN="dtfmi-exc-gen"
+EXC_JOB="$(jqf "$(aj POST /api/v1/migrations "$(jq -nc --arg cid "$CONN_ID" --arg r "$OSS" --arg g "$GEN" \
+  --arg rt "$EXC" --arg gt "$EXC_GEN" '{
+  source_connection_id: $cid, job_type: "full",
+  config: { include_repos: [$r, $g], exclude_repos: [$g], exclude_paths: ["**/d.*"],
+            repo_mappings: {($r): $rt, ($g): $gt}, dry_run: false,
+            conflict_resolution: "overwrite", verify_checksums: true,
+            include_users: false, include_groups: false, include_permissions: false,
+            concurrent_transfers: 1, throttle_delay_ms: 0 }
+}')")" '.id // empty' '')"
+[ -z "$EXC_JOB" ] || ac POST "/api/v1/migrations/${EXC_JOB}/start" >/dev/null
+EXC_ST="$([ -z "$EXC_JOB" ] || wait_terminal "$EXC_JOB" 120)"
+EXC_GOT="$(live_paths "$EXC" | paste -sd' ')"
+EXC_GEN_ROWS="$(psql_ak "SELECT count(*) FROM repositories WHERE key = '${EXC_GEN}'")"
+EXC_ROW="$(job_row "$EXC_JOB")"
+EXC_COUNTS="$(jqf "$EXC_ROW" '"\(.total_items)/\(.completed_items)/\(.failed_items)/\(.skipped_items)"' '?')"
+if [ "$EXC_ST" = "completed" ] && [ "$EXC_COUNTS" = "3/3/0/0" ] && [ "$EXC_GEN_ROWS" = "0" ] \
+   && [ "$EXC_GOT" = "files/a.txt files/c.txt files/e.txt" ]; then
+  pass
+else
+  fail "status=${EXC_ST:-none} total/completed/failed/skipped=${EXC_COUNTS}, migrated [${EXC_GOT}], excluded \
+repository created=${EXC_GEN_ROWS}; want completed, 3/3/0/0, a, c and e, and 0. The exclusions were ignored." \
+    "$(echo "$EXC_ROW" | jq -c '{status,total_items,completed_items,failed_items,skipped_items,error_message}' 2>/dev/null)"
+fi
+
 end_suite
