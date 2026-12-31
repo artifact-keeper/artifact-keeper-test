@@ -105,12 +105,18 @@ def main(out):
     write(f"{gen}/ok-1.txt", b"dtf migration-items-filters ok 1\n")
     write(f"{gen}/ok-2.txt", b"dtf migration-items-filters ok 2\n")
     write(f"{gen}/broken.bin", b"dtf migration-items-filters: digest will not match\n")
+    # artifact-keeper#7622: five files in pages of three, and the account may
+    # not read the second, so the first page has two rows and is not the last.
+    for name in "abcde":
+        write(os.path.join(out, "dtfmi-oss", "files", f"{name}.txt"), f"dtf 7622 {name}\n".encode())
     with open(os.path.join(out, "_mock.json"), "w") as fh:
         json.dump(
             {
                 "properties": props,
                 "bad_sha256": ["dtfmi-gen/files/broken.bin"],
                 "phantom": ["dtfmi-debian/pool/main/Packages.gz"],
+                "unreadable": ["dtfmi-oss/files/b.txt"],
+                "oss_pages": {"dtfmi-oss": 3},
             },
             fh,
             indent=2,

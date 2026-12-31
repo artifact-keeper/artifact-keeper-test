@@ -417,4 +417,33 @@ else
     "$(head -c 800 "${WORK}/Release" 2>/dev/null)"
 fi
 
+# ===========================================================================
+# #7622 - a short page is not the end of the listing
+# ===========================================================================
+# dtfmi-oss answers like Artifactory OSS (no .sort()) in pages of three rows
+# and leaves out files/b.txt, which the account cannot read. The first page has
+# two rows; d.txt and e.txt come after it, and c.txt is listed twice.
+begin_test "FIX #7622: a migration goes on after a short page, on an edition that cannot sort"
+OSS="dtfmi-oss"
+OSS_JOB="$(jqf "$(aj POST /api/v1/migrations "$(jq -nc --arg cid "$CONN_ID" --arg r "$OSS" '{
+  source_connection_id: $cid, job_type: "full",
+  config: { include_repos: [$r], dry_run: false,
+            conflict_resolution: "overwrite", verify_checksums: true,
+            include_users: false, include_groups: false, include_permissions: false,
+            concurrent_transfers: 1, throttle_delay_ms: 0 }
+}')")" '.id // empty' '')"
+[ -z "$OSS_JOB" ] || ac POST "/api/v1/migrations/${OSS_JOB}/start" >/dev/null
+OSS_ST="$([ -z "$OSS_JOB" ] || wait_terminal "$OSS_JOB" 120)"
+OSS_GOT="$(live_paths "$OSS" | paste -sd' ')"
+OSS_ROW="$(job_row "$OSS_JOB")"
+OSS_COUNTS="$(jqf "$OSS_ROW" '"\(.total_items)/\(.completed_items)/\(.failed_items)/\(.skipped_items)"' '?')"
+if [ "$OSS_ST" = "completed" ] && [ "$OSS_COUNTS" = "4/4/0/0" ] \
+   && [ "$OSS_GOT" = "files/a.txt files/c.txt files/d.txt files/e.txt" ]; then
+  pass
+else
+  fail "status=${OSS_ST:-none} total/completed/failed/skipped=${OSS_COUNTS}, migrated [${OSS_GOT}]; want completed, \
+4/4/0/0 and all four readable files. The listing ended at the first page that was shorter than its limit." \
+    "$(echo "$OSS_ROW" | jq -c '{status,total_items,completed_items,failed_items,skipped_items,error_message}' 2>/dev/null)"
+fi
+
 end_suite
