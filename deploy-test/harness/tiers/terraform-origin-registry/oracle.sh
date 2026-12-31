@@ -192,6 +192,22 @@ c="$(get "$W/disc" "/terraform/${R_PUB}/.well-known/terraform.json")"
   || fail_g "per-repo discovery HTTP ${c}: $(head -c 200 "$W/disc")"
 finish_case "the existing Terraform module / per-repo discovery routes regressed"
 
+begin_test "FIX #7631: a repository with the format opentofu takes and serves a module and a provider"
+reset_case
+R_TOFU="tfo-tofu-${DTF_SLOT}-${SUF}"
+[ "$(mk_repo "$R_TOFU" opentofu true)" = "$R_TOFU" ] || fail_g "could not create an opentofu repository"
+c="$(aget "$W/t.put" "/terraform/${R_TOFU}/v1/modules/${NS}/net/aws/0.1.0" -X PUT --data-binary "@$W/mod.tgz")"
+[ "$c" = "201" ] || fail_g "module upload HTTP ${c}: $(head -c 200 "$W/t.put")"
+c="$(get "$W/t.ver" "/terraform/${R_TOFU}/v1/modules/${NS}/net/aws/versions")"
+[ "$c" = "200" ] && [ "$(jqr '.modules[0].versions[0].version' < "$W/t.ver")" = "0.1.0" ] \
+  || fail_g "module versions HTTP ${c}: $(head -c 200 "$W/t.ver")"
+c="$(put_provider "$R_TOFU" tofu linux amd64)"
+[ "$c" = "201" ] || fail_g "provider upload HTTP ${c}"
+c="$(get "$W/t.prov" "/terraform/${R_TOFU}/v1/providers/${NS}/tofu/versions")"
+[ "$c" = "200" ] && [ "$(jqr '.versions[0].version' < "$W/t.prov")" = "$VER" ] \
+  || fail_g "provider versions HTTP ${c}: $(head -c 200 "$W/t.prov")"
+finish_case "an opentofu repository is not served like a terraform one"
+
 begin_test "CONTROL: provider versions list and package document core fields; download_url streams the uploaded zip"
 reset_case
 c="$(get "$W/vers" "/terraform/${R_PUB}/v1/providers/${NS}/demo/versions")"

@@ -72,4 +72,7 @@
 PROFILES="storage.filesystem client.terraform client.opentofu"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
-COVERS="7339"
+#
+# #7631 (1.13.8): a repository created with the format opentofu answered 400 to
+# every client request.
+COVERS="7339 7631"

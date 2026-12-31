@@ -16,6 +16,8 @@
 # Pub JSON API stay unscanned.
 #
 # Red: ak-backend:1.11.5. Green: an image carrying artifact-keeper#4107-#4108.
+# #7281 (1.13.8): packages with paths over 99 bytes were refused with 423.
+COVERS="7281"
 PROFILES="storage.filesystem upstreams.mock-scan-formats"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"

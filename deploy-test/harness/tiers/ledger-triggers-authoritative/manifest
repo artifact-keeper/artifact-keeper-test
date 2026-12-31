@@ -44,7 +44,11 @@
 # it COUNT(*)s them). CONTROL (both images): the counts equal the live
 # COUNT(*) figures before and after inserts, soft deletes, restores, hard
 # deletes and downloads.
-COVERS="3094"
+#
+# #7602, #7603 (1.13.8): the storage breakdown reads the ledger too, so an
+# image under two tags counts once and the rows add up to the dashboard total;
+# total_users counts people, not service accounts.
+COVERS="3094 7602 7603"
 #
 # RATE_LIMIT_ENABLED=false: the oracle drives admin login + repo creates +
 # several uploads back-to-back through one admin.
