@@ -1,0 +1,7 @@
+services:
+  backend:
+    environment:
+      GLOBAL_REQUEST_TIMEOUT_SECS: "3"
+      UPLOAD_PROGRESS_WINDOW_SECS: "8"
+      # A small test package must count as progress even when sent in thirds.
+      UPLOAD_MIN_PROGRESS_BYTES: "1"
