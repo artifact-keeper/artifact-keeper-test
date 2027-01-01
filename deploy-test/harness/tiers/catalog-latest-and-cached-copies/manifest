@@ -1,0 +1,47 @@
+# DTF tier manifest: catalog-latest-and-cached-copies
+#   (artifact-keeper#7657, #7660, #7676, #7672, #7671, #7697)
+# Profile-set: filesystem + mock-oci-classify (the OCI upstream of the Remote).
+#
+# THE BUGS
+#   #7660  The catalog ranked 1.0.0-rc.1 above 1.0.0, and any prerelease of a
+#          higher version above the newest release.
+#   #7676  Latest of a container package was the tag that starts with a letter,
+#          also when it named an older image.
+#   #7672  The tags of one image each report its pulls, and the package added
+#          them up: two pulls of an image with four tags counted eight times.
+#   #7671  The stale list read download_statistics only. A pull through a
+#          Remote is recorded in proxy_download_statistics, so an image pulled
+#          a moment ago was listed as never downloaded.
+#   #7697  The manifests a Remote caches were counted as stored artifacts as
+#          well, and set its last upload.
+#   #7657  Deleting a cached image answered success and left the cached copy,
+#          and invalidating the copy left the tag in the grouped view.
+#
+# THE GATES (FIX: RED on 1.13.10, GREEN on 1.13.11)
+#   FIX #7660  npm 1.0.0 stays Latest after 1.0.0-rc.1, npm 1.10.0 after
+#              2.0.0-beta.1, Maven 2.0 after 2.0-rc1 (1.13.10: the prerelease)
+#   FIX #7676  2.1.0 is Latest next to an older sha-abc; of stable and edge the
+#              one pushed last is (1.13.10: sha-abc, stable)
+#   FIX #7672  the package reports 2 pulls (1.13.10: 8)
+#   FIX #7671  the image pulled just now is not stale, and the stale one shows
+#              its one pull 120 days ago (1.13.10: listed; 0 pulls, 200 days)
+#   FIX #7697  the Remote has 0 stored artifacts and no last upload (1.13.10:
+#              the manifest rows, and the time of the pull)
+#   FIX #7657  both delete routes refuse (400 and 405) and keep the tag, and an
+#              invalidated tag leaves the grouped view (1.13.10: 200, 202, kept)
+#   CONTROL    the newest of two prereleases is Latest; container 2.9.9, Maven
+#              1.0.0 and generic 1.0.0 published after a higher version are
+#              not; each tag reports 2 pulls; the image last pulled 120 days
+#              ago is stale; cached and pushed manifests are counted;
+#              invalidation takes the cached copy and the next pull works
+#
+# The dates of the cached images and of their pulls are set in the database:
+# the API cannot make a pull old.
+#
+# UPSTREAM_ALLOW_PRIVATE_IPS=true: the mock upstream is on a private subnet.
+# Wall clock: well under a minute once the stack is up.
+COVERS="7657 7660 7676 7672 7671 7697"
+PROFILES="storage.filesystem upstreams.mock-oci-classify"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"

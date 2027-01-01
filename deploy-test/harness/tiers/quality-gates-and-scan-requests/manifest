@@ -1,0 +1,56 @@
+# DTF tier manifest: quality-gates-and-scan-requests
+#   (artifact-keeper#7663, #7664, #7685, #7701, #7705, #7707, #7708)
+# Profile-set: filesystem. The oracle recreates the backend once with
+# fixtures/scan-queue.yml (SCAN_QUEUE_ENABLED=true, no worker).
+#
+# THE BUGS
+#   #7663  With the scan queue on, a second scan request inserted scan rows no
+#          worker would finish. The janitor failed them after 30 minutes.
+#   #7664  The metadata check read the top level of the stored metadata only.
+#          npm and PyPI keep the declaration one level down, so every package
+#          scored 20.
+#   #7685  Which of several enabled gates on one level applied was undefined,
+#          and editing a description could change it.
+#   #7701  Total Scans on the security dashboard counted the scans of deleted
+#          artifacts, the scan list did not.
+#   #7705  A gate score above 100 answered 500, a negative issue limit was
+#          stored.
+#   #7707  The reason of a scan policy counted a CVE once per scanner.
+#   #7708  A quality check did not say how many of its issues are suppressed.
+#
+# THE GATES (FIX: RED on 1.13.10, GREEN on 1.13.11)
+#   FIX #7663  a forced request that joins a waiting scan returns the ids of
+#              the first request and adds no row; a request made while the scan
+#              runs, plain or forced, answers artifacts_queued 0 and adds no
+#              row (1.13.10: new rows both times, artifacts_queued 1)
+#   FIX #7664  an npm package and a PyPI sdist that declare description,
+#              license, author and homepage score 100 (1.13.10: 20)
+#   FIX #7685  the newest of two gates applies, before and after an edit of
+#              either one (1.13.10: it changes with the edits)
+#   FIX #7701  total_scans equals the scan list's total after a scanned
+#              artifact is deleted (1.13.10: higher)
+#   FIX #7705  seven limits outside their range answer 400 naming the field, on
+#              create and update, and store nothing (1.13.10: 500 or 200)
+#   FIX #7707  two scanners with the same two CVEs are "2 findings" in the
+#              policy blocks (1.13.10: 4)
+#   FIX #7708  the three reads of a check return suppressed_count 1 after one
+#              issue is suppressed (1.13.10: no such field)
+#   CONTROL    the first request queues one job that names one row per scanner;
+#              an npm package that declares nothing scores 20; a single gate
+#              applies, and the older one does when the newest is disabled; the
+#              two totals agree before the delete and the list drops after it;
+#              limits at the edges and null are stored, and a gate stored with a
+#              negative limit can be edited; one scanner's two CVEs are
+#              "2 findings" and both artifacts are refused; the issue counts of
+#              the check stay and the health counts one issue less
+#
+# Written with psql: completed scans and their findings (#7707, #7701), the
+# worker's claim of the queued job and one scanner that ended as not applicable
+# (#7663; a real scan ends too fast to ask twice), and the negative limit an
+# older release stored (#7705 control).
+#
+# Wall clock: under a minute once the stack is up.
+COVERS="7663 7664 7685 7701 7705 7707 7708"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
