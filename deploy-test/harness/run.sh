@@ -630,7 +630,7 @@ case "$CMD" in
              scan-grade-status-coverage \
              scan-iso-rootfs-inventory conda-remote-403-probe-fallback \
              composer-virtual-packagist-member \
-             proxy-rescan-verdict \
+             proxy-rescan-verdict proxy-license-policy \
              conda-allowlist-hosted-members \
              proxy-rescan-cross-repo scan-proxy-duplicate-entries \
              image-inspect-repository-scope oci-scan-proxy-unclassifiable \
