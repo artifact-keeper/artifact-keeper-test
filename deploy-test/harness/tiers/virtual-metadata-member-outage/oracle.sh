@@ -3,7 +3,7 @@
 # tiers/virtual-metadata-member-outage/oracle.sh
 #   #5504 a virtual's artifact and checksum walks answer 503 for a member 5xx
 #         (404 only for a miss or a permanent 4xx); a hosted member whose
-#         object is gone answers .sha1 503
+#         object is gone answers .sha512 503
 #   #5616 stale-if-error markers on a Remote's maven-metadata.xml and on a
 #         generic Virtual serving through a stale member
 #   #5621 virtual metadata merges step past an unavailable or refusing member
@@ -711,7 +711,9 @@ done
 note "controls:${CONTROLS_5620}"
 finish_case "a permanent member 4xx did not read as a miss"
 
-begin_test "FIX #5504: a Maven virtual over a hosted member whose stored object is gone answers .sha1 503, not 404"
+# .sha512, because it has no stored digest: .sha1, .md5 and .sha256 come from
+# the database and do not read the object (artifact-keeper#7648).
+begin_test "FIX #5504: a Maven virtual over a hosted member whose stored object is gone answers .sha512 503, not 404"
 reset_case
 KEY="$(docker exec "$DBC" psql -U registry -d artifact_registry -tAc \
   "SELECT a.storage_key FROM artifacts a JOIN repositories r ON r.id=a.repository_id WHERE r.key='${M_HOST}' AND a.path='${G}/h/1.0/h-1.0.jar'" 2>/dev/null | tr -d '[:space:]' || true)"
@@ -723,11 +725,9 @@ else
   if docker exec "$BACKEND_CTR" test -e "${ROOT}/${KEY}" 2>/dev/null; then
     infra_fail "could not remove ${ROOT}/${KEY} in ${BACKEND_CTR}"
   else
-    get "/maven/${MV_HOST}/${G}/h/1.0/h-1.0.jar.sha1" "$W/mvh.sha1"; s1="$ST"
-    get "/maven/${MV_HOST}/${G}/h/1.0/h-1.0.jar.md5" "$W/mvh.md5"; s2="$ST"
-    note ".sha1 -> ${s1}, .md5 -> ${s2} (object ${ROOT}/${KEY} removed)"
-    [ "$s1" = "503" ] || fail_g "the .sha1 answered ${s1}, expected 503: $(snip "$W/mvh.sha1")"
-    [ "$s2" = "503" ] || fail_g "the .md5 answered ${s2}, expected 503: $(snip "$W/mvh.md5")"
+    get "/maven/${MV_HOST}/${G}/h/1.0/h-1.0.jar.sha512" "$W/mvh.sha512"
+    note ".sha512 -> ${ST} (object ${ROOT}/${KEY} removed)"
+    [ "$ST" = "503" ] || fail_g "the .sha512 answered ${ST}, expected 503: $(snip "$W/mvh.sha512")"
     finish_case "a hosted member's storage failure read as a miss on the checksum walk"
   fi
 fi
