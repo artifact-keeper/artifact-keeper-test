@@ -1,5 +1,5 @@
-# artifact-keeper#7694, artifact-keeper#7695, artifact-keeper#7718
+# artifact-keeper#7695, artifact-keeper#7718
 PROFILES="storage.filesystem"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="false"
-COVERS="7694 7695 7718"
+COVERS="7695 7718"

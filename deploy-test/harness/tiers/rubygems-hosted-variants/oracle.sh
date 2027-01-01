@@ -57,7 +57,7 @@ fetch() { curl -fsS --max-time 20 -H "$(format_auth_header)" "$url/$1" -o "$WORK
 # Inspect decompressed bytes without deserializing server-controlled Ruby objects.
 index() { fetch "$1.4.8.gz" "$1.gz" && gzip -dc "$WORK_DIR/$1.gz" >"$WORK_DIR/$1"; }
 has() { LC_ALL=C grep -aFq -- "$2" "$WORK_DIR/$1"; }
-begin_test "FIX #7694: hosted indexes expose both native platforms"
+begin_test "CONTROL: Hosted indexes retain both native platforms after metadata and version selection"
 if index specs && has specs arm64-darwin && has specs x86_64-linux &&
    fetch api/v1/versions/platform-demo.json versions &&
    jq -e '[.[] | select(.number == "10.0.0") | .platform] | sort == ["arm64-darwin","x86_64-linux"]' "$WORK_DIR/versions" >/dev/null; then

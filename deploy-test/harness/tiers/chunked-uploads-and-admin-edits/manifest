@@ -1,0 +1,40 @@
+# DTF tier manifest: chunked-uploads-and-admin-edits
+#   (artifact-keeper#7653, #7684, #7665, #7681)
+# Profile-set: filesystem.
+#
+# THE BUGS
+#   #7653  A chunked upload (POST/PATCH/PUT /api/v1/uploads) to a versioned
+#          repository replaced the file without recording a revision, and
+#          storage GC removed the bytes of a revision once the file was deleted.
+#   #7684  A chunked upload stored no SHA-1 and MD5: a checksum search missed
+#          the file, or returned it for the checksums of the file it replaced.
+#   #7665  POST /api/v1/curation/rules ignored `enabled`, so a rule created
+#          disabled was stored enabled and blocked packages.
+#   #7681  PUT /api/v1/quality/gates/{id} read `null` as "leave it", so a
+#          threshold or the description could not be removed.
+#
+# THE GATES (FIX: RED on 1.13.8, GREEN on 1.13.9)
+#   FIX #7653  two chunked uploads of a path are revisions 1 and 2 and revision
+#              1 downloads (1.13.8: 404, no revisions); a chunked upload after
+#              two whole-body ones is revision 3 (1.13.8: 2 revisions); a
+#              revision outlives the deleted file and a storage GC (1.13.8: its
+#              bytes are gone)
+#   FIX #7684  the SHA-1 and MD5 of a chunked file find it (1.13.8: nothing);
+#              those of the file it replaced find nothing (1.13.8: the new file)
+#   FIX #7665  a rule created with enabled false reads back disabled and does
+#              not block a matching package (1.13.8: enabled, blocked)
+#   FIX #7681  null removes each of the seven thresholds and the description
+#              (1.13.8: all kept)
+#   CONTROL    whole-body uploads record revisions and are found by SHA-1; the
+#              chunked file is found by SHA-256; a rule created without
+#              `enabled` is enabled and blocks; a PUT keeps the fields it leaves
+#              out and stores the values it sends
+#
+# A session of one small chunk takes the same completion path as a large file,
+# so nothing here uploads more than a few KiB.
+#
+# Wall clock: a few seconds once the stack is up.
+COVERS="7653 7684 7665 7681"
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
