@@ -94,6 +94,9 @@ wd_dest_count() { # LIKE-PATTERN -> live artifacts in the destination matching i
            WHERE r.key = '${WD_REPO}' AND NOT a.is_deleted AND a.path LIKE '$1';"
 }
 
+# shellcheck source=/dev/null
+source "${DTF_DIR}/harness/lib/migration_reuse.sh"
+
 # wd_run_job CONFIG_EXTRA_JSON -> prints the final job row (JSON); empty on error
 wd_run_job() {
   local extra="$1" body id st i
@@ -103,6 +106,9 @@ wd_run_job() {
                include_users: false, include_groups: false, include_permissions: false }
              + $extra)
   }')"
+  if [ "${2:-}" = approve ]; then
+    body="$(dtf_approve_migration_rerun wd_aj "$body" "$WD_REPO")" || return 1
+  fi
   id="$(wd_aj POST /api/v1/migrations "$body" | jq -r '.id // empty' 2>/dev/null)"
   [ -n "$id" ] || return 1
   wd_aj POST "/api/v1/migrations/${id}/start" >/dev/null
@@ -175,7 +181,7 @@ run_window_dryrun_cases() {
   fi
 
   # --- unwindowed re-run, then the dry run -----------------------------------
-  row_f="$(wd_run_job '{}')"
+  row_f="$(wd_run_job '{}' approve)"
   a_ct="$(wd_dest_count '%batch-a/%')"; b_ct="$(wd_dest_count '%batch-b/%')"
   begin_test "CONTROL: an unwindowed re-run completes and the destination holds every file"
   if [ "$(echo "$row_f" | jq -r '.status // empty' 2>/dev/null)" = "completed" ] \

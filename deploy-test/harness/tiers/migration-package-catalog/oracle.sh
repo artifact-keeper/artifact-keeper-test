@@ -54,6 +54,8 @@ set -uo pipefail
 
 # shellcheck source=/dev/null
 source "$COMMON_SH"
+# shellcheck source=/dev/null
+source "${DTF_DIR}/harness/lib/migration_reuse.sh"
 
 SUF="${RUN_ID##*-}-$$"
 SLOT="${DTF_SLOT}"
@@ -140,6 +142,9 @@ make_job() { # SRC_REPO -> prints the job id
               include_users: false, include_groups: false, include_permissions: false,
               concurrent_transfers: 1, throttle_delay_ms: 0 }
   }')"
+  if [ "${2:-}" = approve ]; then
+    body="$(dtf_approve_migration_rerun aj "$body" "$1")" || return 1
+  fi
   jqf "$(aj POST /api/v1/migrations "$body")" '.id // empty' ""
 }
 
@@ -157,7 +162,7 @@ wait_status() { # JOB_ID DEADLINE_SECONDS STATUS... -> prints the status reached
 
 run_job() { # SRC_REPO -> prints the job id once it is terminal ("" on setup failure)
   local id code
-  id="$(make_job "$1")"
+  id="$(make_job "$@")" || return 1
   [ -n "$id" ] || return 0
   code="$(ac POST "/api/v1/migrations/${id}/start")"
   [ "$code" = "200" ] || { echo "start-${code}"; return 0; }
@@ -463,7 +468,7 @@ psql_ak "DELETE FROM artifact_metadata WHERE format='debian' AND artifact_id IN
   (SELECT id FROM artifacts WHERE repository_id='${DEB_REPO_ID}');" >/dev/null
 STRIPPED="$(psql_ak "SELECT count(*) FROM artifact_metadata am JOIN artifacts a ON a.id = am.artifact_id
   WHERE a.repository_id='${DEB_REPO_ID}' AND am.format='debian';")"
-JOB_DEB2="$(run_job "$DEB")"
+JOB_DEB2="$(run_job "$DEB" approve)"
 D2_ST="$(job_field "$JOB_DEB2" status)"
 DEB2_API="$(catalog "$DEB")"
 packages_index "$DEB" amd64 "${WORK}/Packages2" >/dev/null
@@ -633,7 +638,7 @@ fi
 DEBC_REPO_ID="$(psql_ak "SELECT id FROM repositories WHERE key='${DEBC}';")"
 MOVED="$(psql_ak "WITH m AS (UPDATE artifacts SET path='${DEBC_LETTER_SRC}' WHERE repository_id='${DEBC_REPO_ID}'
   AND path='${DEBC_LETTER_DST}' AND is_deleted=false RETURNING 1) SELECT count(*) FROM m;")"
-JOB_DEBC2="$(run_job "$DEBC")"
+JOB_DEBC2="$(run_job "$DEBC" approve)"
 DC2_ST="$(job_field "$JOB_DEBC2" status)"
 DC2_PATHS="$(live_paths "$DEBC")"
 OLD_LIVE="$(psql_ak "SELECT count(*) FROM artifacts WHERE repository_id='${DEBC_REPO_ID}'
