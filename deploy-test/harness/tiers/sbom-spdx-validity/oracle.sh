@@ -95,11 +95,13 @@ describes_upload(){
   jq -e --arg sha "$sha" --argjson min "$3" '
     [.relationships[]? | select(.spdxElementId == "SPDXRef-DOCUMENT" and
       .relationshipType == "DESCRIBES") | .relatedSpdxElement] as $described |
-    if .name == "artifact-sbom" then
+    if $min == 0 and (.relationships | length) != 1 then false
+    elif .name == "artifact-sbom" then
       if $min == 0 then .packages == [] and $described == ["NOASSERTION"]
       else (.packages | length) >= $min and ([.packages[].SPDXID] | sort) == ($described | sort)
       end
     else
+      ($min != 0 or (.packages | length) == 1) and
       (.packages | length) >= ($min + 1) and ($described | length) == 1 and
       any(.packages[]; .SPDXID == $described[0] and (.SPDXID | type == "string") and
         any(.checksums[]?; .algorithm == "SHA256" and .checksumValue == $sha))

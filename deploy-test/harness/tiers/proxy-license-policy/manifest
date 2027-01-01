@@ -1,0 +1,8 @@
+# The local Maven mock supplies the JAR. Seed the verdict in the tier's
+# disposable database so the gate sees a known license without a scanner.
+# Before #6783 the blocked pull returns 200 with X-AK-Scan: clean.
+COVERS="6783"
+PROFILES="storage.filesystem upstreams.mock-scan-formats"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+UPSTREAM_ALLOW_PRIVATE_IPS="true"
