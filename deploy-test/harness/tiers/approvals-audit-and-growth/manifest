@@ -1,0 +1,51 @@
+# DTF tier manifest: approvals-audit-and-growth
+#   (artifact-keeper#7667, #7668, #7703, #7704, #7711, #7714, #7715, #7717)
+# Profile-set: filesystem + sso=oidc (the mock IdP of oidc-group-sync, #7668).
+#
+# THE BUGS
+#   #7667  Creating, editing and deleting a service account wrote no audit row.
+#   #7668  A refused or expired OIDC login left the browser on the callback's
+#          JSON answer instead of the web UI's error page.
+#   #7703  Without a snapshot as old as the period, growth was measured from
+#          zero: +100% on every new instance.
+#   #7704  The last status of a service that was removed from the configuration
+#          stayed in the list of the Monitoring page.
+#   #7711  Disable and enable answered 200 for a plugin in status error and
+#          changed nothing.
+#   #7714  Reject answered "not found" for a request the same administrator sees
+#          in the queue, where approve answers 403.
+#   #7715  A promotion rule was accepted for repositories nothing can be
+#          promoted between, and evaluating it reported the artifacts as passing.
+#   #7717  The versions of an artifact named the uploader by ID only.
+#
+# THE GATES (FIX: RED on 1.13.10, GREEN on 1.13.11)
+#   FIX #7667  create, two edits and delete leave 1, 2 and 1 audit rows with the
+#              administrator and the account's name (1.13.10: none)
+#   FIX #7668  a browser is sent to /callback?error=access_denied after a refusal
+#              and to ?error=expired when a login is replayed (1.13.10: 401 JSON)
+#   FIX #7703  one snapshot is 0% growth; with one of five days ago the growth
+#              and period_start are measured from it (1.13.10: 100%, all bytes)
+#   FIX #7704  trivy, not configured here, is not listed (1.13.10: unhealthy)
+#   FIX #7711  a plugin in error is disabled, and enabled with its error message
+#              cleared (1.13.10: 200, still error)
+#   FIX #7714  reject answers 403 like approve (1.13.10: 404)
+#   FIX #7715  four impossible pairs are 400 (1.13.10: 200), and a stored rule
+#              for one fails its artifact with the reason (1.13.10: passed)
+#   FIX #7717  each revision names its uploader to a normal user (1.13.10: no
+#              such field)
+#   CONTROL    a normal user's rows are written; the OIDC login completes, and a
+#              client that does not accept HTML keeps the 401 JSON; a snapshot
+#              older than the period is the baseline; database and storage are
+#              listed; an active plugin is disabled and enabled; approve is 403,
+#              and reject goes through with a role on both repositories; a rule
+#              for a possible pair is created and passes; uploaded_by is kept
+#
+# Written to the database, because the API cannot provoke them: the old storage
+# snapshots, the status of a service configured earlier, the plugin in error
+# (only versions before 1.13.0 set that) and the stored impossible rule.
+#
+# Wall clock: a few seconds once the stack is up.
+COVERS="7667 7668 7703 7704 7711 7714 7715 7717"
+PROFILES="storage.filesystem sso.oidc"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

@@ -1,0 +1,9 @@
+# Tier-local compose override for quality-gates-and-scan-requests
+# (artifact-keeper#7663). Layered on compose.base.yml and storage.filesystem
+# when the oracle recreates the backend: the scan queue on, and no worker, so a
+# queued job stays as the oracle put it.
+services:
+  backend:
+    environment:
+      SCAN_QUEUE_ENABLED: "true"
+      SCAN_WORKER_ENABLED: "false"
