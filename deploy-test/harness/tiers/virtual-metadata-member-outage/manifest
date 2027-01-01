@@ -14,7 +14,7 @@
 # #5504  A virtual's artifact walk read a member's upstream 5xx as a miss, so
 #        `lib-1.0.jar` answered 404 (which Gradle caches) while its `.sha1`
 #        answered 503; the generic `/download/` route did the same; a hosted
-#        member whose stored object could not be read answered 404 on `.sha1`.
+#        member whose stored object could not be read answered 404 on a checksum.
 # #5616  Two stale-if-error serves lacked `Warning: 110` / `X-AK-Stale-Since`:
 #        a Remote's `maven-metadata.xml` (and its `.sha1`) and a generic
 #        Virtual serving through a stale member.
@@ -66,7 +66,7 @@
 #              routes are not.
 #              #5504 maven virtual [404 member, 503 member]: the jar and its
 #                    .sha1 are 503; generic virtual [404, 503] is 503; a
-#                    hosted member whose object is gone answers .sha1 503;
+#                    hosted member whose object is gone answers .sha512 503;
 #              #5616 Remote maven-metadata.xml and .sha1, and a generic
 #                    Virtual over an expired member, served stale with both
 #                    markers when the upstream answers 500;
