@@ -1,0 +1,5 @@
+# Use the disposable harness administrator as the exemption control.
+services:
+  backend:
+    environment:
+      RATE_LIMIT_EXEMPT_USERNAMES: "admin"

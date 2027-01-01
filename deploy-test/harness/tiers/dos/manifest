@@ -13,6 +13,6 @@
 #   (B) worker-starvation is BOUNDED — a capped burst on the bcrypt/auth CPU path
 #       does not wedge availability (/health stays live, backend recovers, no
 #       genuine 5xx fault). The load is deliberately capped: a test, not a DoS.
-PROFILES="storage.filesystem"
+PROFILES="storage.filesystem limits.registry"
 ORACLE="oracle.sh"
 RATE_LIMIT_ENABLED="true"
