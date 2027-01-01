@@ -1,0 +1,5 @@
+# artifact-keeper#7674. Two tags refer to one vulnerable image.
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+COVERS="7674"

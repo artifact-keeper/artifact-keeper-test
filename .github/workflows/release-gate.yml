@@ -4760,7 +4760,7 @@ jobs:
           - group: heavy-topology
             tiers: migration native-client format-conformance mcp-registry
           - group: scanning
-            tiers: inline-scan-fail-open-2954 inline-scan-proxy-pypi-2954 scan-verdict-dbversion
+            tiers: inline-scan-fail-open-2954 inline-scan-proxy-pypi-2954 scan-verdict-dbversion oci-tag-findings
           - group: external-clients
             tiers: signing age-gate-repo-admin rubygems-hosted-variants
           - group: clients-1.11.0
