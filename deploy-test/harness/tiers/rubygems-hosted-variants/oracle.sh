@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Push variants in reverse version order, then inspect the hosted RubyGems APIs.
+# Push different release histories for two platforms, then inspect the hosted APIs.
 set -uo pipefail
 : "${COMMON_SH:?}" "${BASE_URL:?}"
 # shellcheck source=/dev/null
@@ -8,9 +8,10 @@ begin_suite "rubygems-hosted-variants"
 auth_admin
 setup_workdir
 require_cmd python3
+marshal_reader="$(dirname "${BASH_SOURCE[0]}")/check_marshal.py"
 repo="gem-variants-${RUN_ID}"
 cleanup() { api_delete "/api/v1/repositories/${repo}" >/dev/null 2>&1 || true; }
-begin_test "Push two native variants, an older release and a prerelease"
+begin_test "Push both 10.0.0 variants, Darwin 10.1.0, older Linux and a Linux prerelease"
 if ! create_local_repo "$repo" rubygems; then
   fail "Could not create hosted RubyGems repository"
   end_suite
@@ -47,6 +48,7 @@ PY
     --data-binary "@$WORK_DIR/demo.gem" "$url/api/v1/gems" >/dev/null
 }
 if push_gem 10.0.0 arm64-darwin DarwinAuthor && push_gem 10.0.0 x86_64-linux LinuxAuthor &&
+   push_gem 10.1.0 arm64-darwin NewDarwinAuthor &&
    push_gem 9.9.0 x86_64-linux OlderAuthor && push_gem 11.0.0.rc1 x86_64-linux PreviewAuthor; then
   pass
 else
@@ -54,12 +56,10 @@ else
   end_suite
   exit 1
 fi
-fetch() { curl -fsS --max-time 20 -H "$(format_auth_header)" "$url/$1" -o "$WORK_DIR/$2"; }
-# Inspect decompressed bytes without deserializing server-controlled Ruby objects.
-index() { fetch "$1.4.8.gz" "$1.gz" && gzip -dc "$WORK_DIR/$1.gz" >"$WORK_DIR/$1"; }
-has() { LC_ALL=C grep -aFq -- "$2" "$WORK_DIR/$1"; }
+fetch() { curl -fsS --max-time 20 --max-filesize 65536 -H "$(format_auth_header)" "$url/$1" -o "$WORK_DIR/$2"; }
+check_marshal() { python3 -I "$marshal_reader" "$1" "$WORK_DIR/${2:-$1}"; }
 begin_test "CONTROL: Hosted indexes retain both native platforms after metadata and version selection"
-if index specs && has specs arm64-darwin && has specs x86_64-linux &&
+if fetch specs.4.8.gz specs && check_marshal variants specs &&
    fetch api/v1/versions/platform-demo.json versions &&
    jq -e '[.[] | select(.number == "10.0.0") | .platform] | sort == ["arm64-darwin","x86_64-linux"]' "$WORK_DIR/versions" >/dev/null; then
   pass
@@ -68,19 +68,17 @@ else
 fi
 begin_test "FIX #7695: the Linux quick gemspec carries the matching metadata"
 if fetch quick/Marshal.4.8/platform-demo-10.0.0-x86_64-linux.gemspec.rz quick &&
-   python3 -c 'import sys,zlib; sys.stdout.buffer.write(zlib.decompress(sys.stdin.buffer.read()))' <"$WORK_DIR/quick" >"$WORK_DIR/spec" &&
-   has spec LinuxAuthor && ! has spec DarwinAuthor && has spec x86_64-linux &&
-   has spec support@example.test && has spec MIT && has spec 3.4; then
+   check_marshal quick; then
   pass
 else
   fail "Wrong variant or missing author, email, platform, license or Ruby requirement"
 fi
 begin_test "FIX #7718: latest is per platform and prereleases are isolated"
-if index specs && ! has specs 11.0.0.rc1 && index latest_specs && has latest_specs 10.0.0 &&
-   has latest_specs arm64-darwin && has latest_specs x86_64-linux &&
-   ! has latest_specs 9.9.0 && ! has latest_specs 11.0.0.rc1 &&
-   index prerelease_specs && has prerelease_specs 11.0.0.rc1 && ! has prerelease_specs 10.0.0 &&
-   fetch api/v1/gems/platform-demo.json info && jq -e '.version == "10.0.0"' "$WORK_DIR/info" >/dev/null; then
+if fetch latest_specs.4.8.gz latest && check_marshal latest &&
+   fetch prerelease_specs.4.8.gz prerelease && check_marshal prerelease &&
+   check_marshal releases specs &&
+   fetch api/v1/gems/platform-demo.json info &&
+   jq -e '.version == "10.1.0" and .platform == "arm64-darwin"' "$WORK_DIR/info" >/dev/null; then
   pass
 else
   fail "Latest release or prerelease indexes disagree with the published versions"
