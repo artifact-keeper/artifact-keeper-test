@@ -688,6 +688,7 @@ case "$CMD" in
              npm-bundled-scan-and-accounts \
              promotion-policy-and-rules \
              virtual-members-holds-and-gems \
+             rubygems-hosted-variants \
              sbom-spdx-validity; do
       run_tier "$t" || overall=1
     done
