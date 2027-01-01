@@ -1,0 +1,7 @@
+# Use native publishes and authenticated HTTP alone. No scanner, seeded rows
+# or external packages are required. On the old server the catalog lacks the
+# declarations, complete files score 20, and the SBOMs omit the subject.
+PROFILES="storage.filesystem"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"
+COVERS="7700 7664 7679 7680"

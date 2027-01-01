@@ -1,0 +1,6 @@
+# Migrate one local Artifactory fixture twice into distinct fresh destinations.
+# Scope: API reporting of requested identity phases and unavailable history.
+COVERS="7617 7618"
+PROFILES="storage.filesystem upstreams.mock-artifactory-catalog"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

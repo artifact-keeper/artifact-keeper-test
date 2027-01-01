@@ -630,7 +630,7 @@ case "$CMD" in
              scan-grade-status-coverage \
              scan-iso-rootfs-inventory conda-remote-403-probe-fallback \
              composer-virtual-packagist-member \
-             proxy-rescan-verdict \
+             proxy-rescan-verdict proxy-license-policy \
              conda-allowlist-hosted-members \
              proxy-rescan-cross-repo scan-proxy-duplicate-entries \
              image-inspect-repository-scope oci-scan-proxy-unclassifiable \
@@ -685,6 +685,7 @@ case "$CMD" in
              cargo-large-sparse-index promotion-package-catalog maven-upload-timeout \
              lifecycle-tags-and-remote-pulls \
              chunked-uploads-and-admin-edits \
+             hosted-package-evidence migration-report-coverage \
              npm-bundled-scan-and-accounts \
              promotion-policy-and-rules \
              virtual-members-holds-and-gems \
