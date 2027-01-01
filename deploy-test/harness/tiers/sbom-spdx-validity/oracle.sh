@@ -87,15 +87,30 @@ CREATED="$(jq -r '.creationInfo.created' "$W/lock.spdx.json" 2>/dev/null)"
 if [[ "$CREATED" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then pass
 else fail "created is '${CREATED}'"; fi
 
-begin_test "FIX #7683: the document describes each of its packages"
-if jq -e '([.packages[].SPDXID] | sort) as $ids | ($ids | length) >= 2 and
-    ([.relationships[]? | select(.spdxElementId == "SPDXRef-DOCUMENT" and .relationshipType == "DESCRIBES") | .relatedSpdxElement] | sort) == $ids' \
-    "$W/lock.spdx.json" >/dev/null 2>&1; then pass
-else fail "packages $(jq -c '[.packages[].SPDXID]' "$W/lock.spdx.json" 2>/dev/null), relationships $(jq -c '.relationships' "$W/lock.spdx.json" 2>/dev/null)"; fi
+# Before #7679 the anonymous document described the entire inventory. With
+# artifact subjects, the single DESCRIBES target must carry the uploaded SHA.
+describes_upload(){
+  local sha
+  sha=$(sha256sum "$2" | awk '{print $1}') || return 1
+  jq -e --arg sha "$sha" --argjson min "$3" '
+    [.relationships[]? | select(.spdxElementId == "SPDXRef-DOCUMENT" and
+      .relationshipType == "DESCRIBES") | .relatedSpdxElement] as $described |
+    if .name == "artifact-sbom" then
+      if $min == 0 then .packages == [] and $described == ["NOASSERTION"]
+      else (.packages | length) >= $min and ([.packages[].SPDXID] | sort) == ($described | sort)
+      end
+    else
+      (.packages | length) >= ($min + 1) and ($described | length) == 1 and
+      any(.packages[]; .SPDXID == $described[0] and (.SPDXID | type == "string") and
+        any(.checksums[]?; .algorithm == "SHA256" and .checksumValue == $sha))
+    end' "$1" >/dev/null
+}
+begin_test "FIX #7683: DESCRIBES identifies the lockfile or its full legacy inventory"
+if describes_upload "$W/lock.spdx.json" "$W/package-lock.json" 2; then pass
+else fail "Unexpected lockfile DESCRIBES" "$(head -c 1000 "$W/lock.spdx.json")"; fi
 
-begin_test "FIX #7683: a document without packages describes NOASSERTION"
-GOT="$(jq -c '[(.packages | length), [.relationships[]? | [.spdxElementId, .relationshipType, .relatedSpdxElement]]]' "$W/plain.spdx.json" 2>/dev/null)"
-if [ "$GOT" = '[0,[["SPDXRef-DOCUMENT","DESCRIBES","NOASSERTION"]]]' ]; then pass
-else fail "packages and relationships: ${GOT}"; fi
+begin_test "FIX #7683: DESCRIBES identifies the plain file or legacy NOASSERTION"
+if describes_upload "$W/plain.spdx.json" "$W/plain.bin" 0; then pass
+else fail "Unexpected plain file DESCRIBES" "$(head -c 1000 "$W/plain.spdx.json")"; fi
 
 end_suite
