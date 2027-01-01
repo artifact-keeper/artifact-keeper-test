@@ -3465,8 +3465,8 @@ jobs:
       fail-fast: false
       # At most 30 legs at once: the org's hosted runners are 60 concurrent
       # jobs (Team plan) shared with every repo's PR CI, and a full gate has
-      # 76 legs plus dtf-advisory's 19 (artifact-keeper-test#856; recounted
-      # for the 1.13.9 tiers).
+      # 77 legs plus dtf-advisory's 19 (artifact-keeper-test#856; recounted
+      # for the 1.13.11 tiers).
       max-parallel: 30
       matrix:
         include:
@@ -4467,6 +4467,20 @@ jobs:
           # filesystem). #7687 is in migration-items-filters.
           - group: fixes-1.13.9
             tiers: lifecycle-tags-and-remote-pulls chunked-uploads-and-admin-edits npm-bundled-scan-and-accounts promotion-policy-and-rules virtual-members-holds-and-gems sbom-spdx-validity
+          # 1.13.11 tiers, under a minute each. Latest of a package and of a
+          # container image, pull counts and the stale list of a Remote, and
+          # deletes of cached copies (artifact-keeper#7657, #7660, #7671,
+          # #7672, #7676, #7697; tier catalog-latest-and-cached-copies,
+          # filesystem + mock-oci-classify). Scan requests repeated while one
+          # waits or runs, quality gates and the metadata score
+          # (artifact-keeper#7663, #7664, #7685, #7701, #7705, #7707, #7708;
+          # tier quality-gates-and-scan-requests, filesystem). Audit rows of
+          # service accounts, the OIDC error page, storage growth, monitoring,
+          # plugins, approvals and promotion rules (artifact-keeper#7667,
+          # #7668, #7703, #7704, #7711, #7714, #7715, #7717; tier
+          # approvals-audit-and-growth, filesystem + sso.oidc).
+          - group: fixes-1.13.11
+            tiers: catalog-latest-and-cached-copies quality-gates-and-scan-requests approvals-audit-and-growth
           # 1.13.0 (artifact-keeper#4184, fixtures #4187): POST
           # /api/v1/conda/{repo}/warm fills a Remote's proxy cache from an
           # ingested 1k lockfile (deploy-test/fixtures/conda/gen-channel.sh,
