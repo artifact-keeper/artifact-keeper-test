@@ -62,7 +62,13 @@ live_hosted(){ psql_q "SELECT COALESCE(SUM(size_bytes),0) FROM artifacts \
   WHERE repository_id='$1' AND is_deleted=false AND storage_key NOT LIKE 'proxy-cache/%';" | tr -d '[:space:]'; }
 ledger_hosted(){ psql_q "SELECT COALESCE((SELECT hosted_bytes FROM repository_usage_ledger \
   WHERE repository_id='$1'),0);" | tr -d '[:space:]'; }
-ledger_proxy(){ psql_q "SELECT COALESCE((SELECT proxy_bytes FROM repository_usage_ledger \
+# #6430: read committed charges even before the next fold. Older releases
+# still use the base table. Do not mask an unreadable view with a fallback.
+usage_source=repository_usage_ledger
+if [ "$(psql_q "SELECT to_regclass('effective_repository_usage_ledger') IS NOT NULL;")" = t ]; then
+  usage_source=effective_repository_usage_ledger
+fi
+ledger_proxy(){ psql_q "SELECT COALESCE((SELECT proxy_bytes FROM $usage_source \
   WHERE repository_id='$1'),0);" | tr -d '[:space:]'; }
 ledger_oci(){ psql_q "SELECT COALESCE((SELECT oci_bytes FROM repository_usage_ledger \
   WHERE repository_id='$1'),0);" | tr -d '[:space:]'; }
