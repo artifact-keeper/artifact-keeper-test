@@ -14,7 +14,9 @@ auth_admin
 setup_workdir
 
 REPO_KEY="test-cargo-remote-${RUN_ID}"
-UPSTREAM_URL="https://crates.io"
+# The index host, as Cargo itself uses it. The website https://crates.io serves
+# no index: it answers any unknown path with its HTML page and a 200.
+UPSTREAM_URL="https://index.crates.io"
 TEST_CRATE="cfg-if"
 TEST_CRATE_VERSION="1.0.0"
 
@@ -102,12 +104,15 @@ else
 
   if index_resp=$(curl -sf $CURL_TIMEOUT -u "${ADMIN_USER}:${ADMIN_PASS}" \
       "${BASE_URL}${index_path}" 2>/dev/null); then
-    if assert_contains "$index_resp" "$TEST_CRATE" \
-        "index entry should contain crate name"; then
+    # One JSON object per line; the version downloaded below must be listed.
+    if jq -es --arg n "$TEST_CRATE" --arg v "$TEST_CRATE_VERSION" \
+        'any(.[]; .name == $n and .vers == $v)' <<<"$index_resp" > /dev/null 2>&1; then
       pass
+    else
+      fail "index entry does not list ${TEST_CRATE} ${TEST_CRATE_VERSION}: ${index_resp:0:120}"
     fi
   else
-    skip "sparse index lookup returned error for ${index_path}"
+    fail "sparse index lookup returned error for ${index_path}"
   fi
 fi
 
@@ -161,12 +166,11 @@ if [ "$UPSTREAM_REACHABLE" != "true" ]; then
   skip "upstream unreachable"
 elif [ -f "$DL_CRATE" ] && [ -s "$DL_CRATE" ]; then
   # Crate files are .tar.gz archives; check the gzip magic bytes
-  magic=$(xxd -l 2 -p "$DL_CRATE" 2>/dev/null) || true
+  magic=$(od -An -tx1 -N2 "$DL_CRATE" | tr -d ' \n') || true
   if [ "$magic" = "1f8b" ]; then
     pass
   else
-    # Some registries may serve uncompressed; at least verify it is non-empty
-    skip "downloaded file does not have gzip magic bytes (may be uncompressed)"
+    fail "downloaded crate is no gzip file (first bytes: ${magic})"
   fi
 else
   skip "no crate file to verify"
