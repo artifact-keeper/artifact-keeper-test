@@ -689,7 +689,10 @@ case "$CMD" in
              promotion-policy-and-rules \
              virtual-members-holds-and-gems \
              rubygems-hosted-variants \
-             sbom-spdx-validity; do
+             sbom-spdx-validity \
+             catalog-latest-and-cached-copies \
+             quality-gates-and-scan-requests \
+             approvals-audit-and-growth; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;
