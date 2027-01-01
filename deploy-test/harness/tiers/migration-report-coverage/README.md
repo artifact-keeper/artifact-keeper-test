@@ -9,12 +9,13 @@ Start the backend against a disposable test database and enable `ALLOW_HTTP_INTE
 From the test repository root, start the existing mock in one terminal with a fresh catalog directory.
 
 ```bash
-mkdir -p "$MOCK_CATALOG_DIR"
+MOCK_CATALOG_DIR="$(mktemp -d -t dtf-report-catalog-XXXXXX)"
+printf 'Mock catalog: %s\n' "$MOCK_CATALOG_DIR"
 MOCK_CATALOG_DIR="$MOCK_CATALOG_DIR" MOCK_PORT=9080 MOCK_REPOS=dtfcat-mvn:maven \
   python3 deploy-test/harness/tiers/migration-package-catalog/fixtures/mock_artifactory.py
 ```
 
-In another terminal, with the same catalog path, the mock host's private IP in `MOCK_PRIVATE_IP`, and the local backend's `ADMIN_USER` and `ADMIN_PASS` exported, run the oracle. An existing `ADMIN_TOKEN` can be used in place of login.
+In another terminal, with the same catalog path, the mock host's private IP in `MOCK_PRIVATE_IP`, and the local backend's `ADMIN_USER` and `ADMIN_PASS` exported, run the oracle.
 
 ```bash
 BASE_URL=http://127.0.0.1:8080 \

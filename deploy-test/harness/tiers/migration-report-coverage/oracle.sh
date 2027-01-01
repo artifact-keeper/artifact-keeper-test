@@ -88,7 +88,8 @@ run_job() {
   JOB_IDS+=("$job")
   api POST "${MIGRATIONS}/${job}/start" >"${WORK}/${case_name}.job" || return 1
   for _ in $(seq 1 "${MIGRATION_POLL_ATTEMPTS:-60}"); do
-    api GET "${MIGRATIONS}/${job}" >"${WORK}/${case_name}.job" || return 1
+    api GET "${MIGRATIONS}/${job}" --retry 2 --retry-connrefused --retry-max-time 10 \
+      --output "${WORK}/${case_name}.job" || return 1
     status="$(jq -er '.status' "${WORK}/${case_name}.job")" || return 1
     case "$status" in
       completed|completed_with_errors|failed|cancelled)
@@ -109,7 +110,7 @@ report_evidence() {
   done
 }
 
-begin_suite "migration-report-coverage (#7617/#7618)"
+begin_suite "migration-report-coverage"
 begin_test "setup: an Artifactory fixture with one Maven file and no identity or history APIs"
 if [[ -z "${ADMIN_TOKEN:-}" ]]; then auth_admin; fi
 connection="$(jq -nc --arg name "dtf-report-${SUFFIX}" --arg source_url "$SOURCE_URL" '{

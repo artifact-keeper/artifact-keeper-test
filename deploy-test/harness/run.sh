@@ -685,7 +685,7 @@ case "$CMD" in
              cargo-large-sparse-index promotion-package-catalog maven-upload-timeout \
              lifecycle-tags-and-remote-pulls \
              chunked-uploads-and-admin-edits \
-             hosted-package-evidence \
+             hosted-package-evidence migration-report-coverage \
              npm-bundled-scan-and-accounts \
              promotion-policy-and-rules \
              virtual-members-holds-and-gems \
