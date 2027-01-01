@@ -2,6 +2,7 @@
 # Push variants in reverse version order, then inspect the hosted RubyGems APIs.
 set -uo pipefail
 : "${COMMON_SH:?}" "${BASE_URL:?}"
+# shellcheck source=/dev/null
 source "$COMMON_SH"
 begin_suite "rubygems-hosted-variants"
 auth_admin
