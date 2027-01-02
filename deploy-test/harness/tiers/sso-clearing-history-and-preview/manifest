@@ -1,0 +1,39 @@
+# DTF tier manifest: sso-clearing-history-and-preview
+#   (artifact-keeper#7759, #7760, #7530, #7762)
+# Profile-set: filesystem + sso=oidc (the mock IdP of oidc-group-sync, #7759).
+#
+# THE BUGS
+#   #7759  An optional LDAP, SAML or OIDC setting could not be cleared: omitted
+#          and null mean "keep", and an empty string was stored as text. A stored
+#          empty admin group is a group nobody is in, so a login took the
+#          administrator flag.
+#   #7760  The approval history without a status also listed pending requests.
+#   #7530  Only administrators could preview a repository selector, although the
+#          personal token form offers the preview to everyone.
+#   #7762  The quick search also computed a total and three facets, each over all
+#          visible artifacts, and returned none of them.
+#
+# THE GATES (FIX: RED on 1.13.11, GREEN on 1.13.12)
+#   FIX #7759  "" clears four LDAP settings and the bind password, two SAML
+#              settings and the OIDC admin group (1.13.11: ""), and an empty admin
+#              group stored earlier takes nobody's flag (1.13.11: taken)
+#   FIX #7760  the history has the rejected request only, total 1 (1.13.11: 2)
+#   FIX #7530  a user previews the public and the granted repository, without the
+#              private one (1.13.11: no such route)
+#   FIX #7762  a quick search runs no COUNT over the artifacts (1.13.11: 4)
+#   CONTROL    an omitted setting is kept; a configured admin group still takes
+#              the flag from a user outside it; status=pending lists the pending
+#              request; an administrator previews all three, and the
+#              service account preview stays closed to a user; the quick search finds the file, and the
+#              advanced search still has its total and facets
+#
+# Written to the database, because the API cannot provoke them: the
+# administrator flag of the OIDC user and the stored empty admin group. #7762
+# reads the statement log of PostgreSQL, which the tier turns on for two
+# requests.
+#
+# Wall clock: a few seconds once the stack is up.
+COVERS="7530 7759 7760 7762"
+PROFILES="storage.filesystem sso.oidc"
+ORACLE="oracle.sh"
+RATE_LIMIT_ENABLED="false"

@@ -692,7 +692,8 @@ case "$CMD" in
              sbom-spdx-validity \
              catalog-latest-and-cached-copies \
              quality-gates-and-scan-requests \
-             approvals-audit-and-growth; do
+             approvals-audit-and-growth \
+             sso-clearing-history-and-preview; do
       run_tier "$t" || overall=1
     done
     exit "$overall" ;;

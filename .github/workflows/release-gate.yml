@@ -4481,6 +4481,13 @@ jobs:
           # approvals-audit-and-growth, filesystem + sso.oidc).
           - group: fixes-1.13.11
             tiers: catalog-latest-and-cached-copies quality-gates-and-scan-requests approvals-audit-and-growth
+          # 1.13.12 tier, a few seconds. Clearing optional SSO settings, the
+          # approval history without pending requests, the selector preview for
+          # users, and the queries of the quick search (artifact-keeper#7759,
+          # #7760, #7530, #7762; tier sso-clearing-history-and-preview,
+          # filesystem + sso.oidc).
+          - group: fixes-1.13.12
+            tiers: sso-clearing-history-and-preview
           # 1.13.0 (artifact-keeper#4184, fixtures #4187): POST
           # /api/v1/conda/{repo}/warm fills a Remote's proxy cache from an
           # ingested 1k lockfile (deploy-test/fixtures/conda/gen-channel.sh,
